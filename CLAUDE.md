@@ -16,8 +16,9 @@ same PR as the code change). What this repository is: [README.md](README.md).
   built a TUI?". ridge is the second consumer that rule predicted, and
   **keeping business logic out of the front-end** is the reason this repo
   exists at all.
-- **Task management lives in furrow** (`repos: akira-toriyama/ridge`). GitHub
-  issues are not used.
+- **Tasks live on the furrow board** in
+  [akira-toriyama/projects](https://github.com/akira-toriyama/projects).
+  GitHub issues are not used.
 
 ## Go
 
