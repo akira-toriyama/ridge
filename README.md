@@ -165,15 +165,15 @@ now" (why it is not a graph: glossary, "box overview"). `⏎` slices the board
 to that box (an `epic:<id>` slice term), `m` opens the box's overlay, `z`
 includes closed boxes, `^u/^d` page. The overlay's **body** row is the box's
 own record — the goal context and the activation log `furrow epic activate
---reason` appends, which ridge writes and could not read (t-qqnn): a read
-stage over the raw lines (paged with `g`/`G` and `^u`/`^d`; a record runs to
-hundreds of rows) where `a` appends a paragraph (`furrow note` on the box)
-and `e` opens it in `$EDITOR` (`furrow edit` — refused while a store-first
-write of the overlay is in flight or unread, since `activate --reason` appends
-to this very record furrow-side; the buffer is the store's record as of the
-keypress, not the loaded snapshot, and a save is refused — the typed text
-kept in a named file — when the record moved while the editor was open; a
-buffer left untouched writes nothing and re-reads the board); its
+--reason` appends, which ridge writes and could not read (t-qqnn). It is a
+read stage over the raw lines (paged with `g`/`G` and `^u`/`^d`; a record
+runs to hundreds of rows) where `a` appends a paragraph (`furrow note` on the
+box) and `e` opens it in `$EDITOR` (`furrow edit`). `e` is refused while a
+store-first write of the overlay is in flight or unread, since `activate
+--reason` appends to this very record furrow-side; the buffer is the store's
+record as of the keypress, not the loaded snapshot, and a save is refused —
+the typed text kept in a named file — when the record moved while the editor
+was open; a buffer left untouched writes nothing and re-reads the board. Its
 **reviewed** row stamps furrow's review
 clock (`furrow review`, the one revisit's `epic_review_due` reads on a
 standing box). All three apply optimistically, like a task's. Headless:

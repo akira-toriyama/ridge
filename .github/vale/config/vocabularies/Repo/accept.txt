@@ -1,0 +1,22 @@
+# Words this repository uses that Vale does not know, one per line.
+activate's
+acyclicity
+add's
+bubbletea
+Cmds
+GH's
+hjkl
+implementer's
+kanban
+kinsoku
+lazygit
+lexer's
+lipgloss
+perf
+respaced
+roadmap's
+subgraph
+Swimlane
+Swimlanes
+Tauri
+viewport's
