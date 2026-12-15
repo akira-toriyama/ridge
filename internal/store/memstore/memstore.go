@@ -292,7 +292,7 @@ func (p *Store) ReadBody(id string) (string, error) {
 	return "", fmt.Errorf("unknown id %q", id)
 }
 
-// knownEntity is the id check the body, note and review persists share: a
+// knownEntity is the id check the body and note persists share: a
 // task or a box on the served board, else furrow's not-found.
 func (p *Store) knownEntity(id string) error {
 	b := p.snapshot()
@@ -350,16 +350,6 @@ func (p *Store) PersistNote(id, _ string) error {
 	return p.knownEntity(id)
 }
 
-// PersistReview validates the id — a task's or a box's — and records nothing
-// (board.Provider): the local apply (Board.Review / ReviewEpic) already
-// stamped the same board.
-func (p *Store) PersistReview(id string) error {
-	if err := p.gate(); err != nil {
-		return err
-	}
-	return p.knownEntity(id)
-}
-
 // terminalLanes is furrow's default terminal set (config DefaultTerminal:
 // done, icebox, waiting), the lanes App.Revisit skips. Hard-coded like
 // staleDays: the fixture has no config, and `furrow board --json` exposes no
@@ -387,13 +377,13 @@ func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 		}
 		var rs []board.RevisitReason
 		if len(t.Repos) == 0 {
-			rs = append(rs, board.RevisitReason{Code: "no_repo", Detail: "attached to no repo (draft)"})
+			rs = append(rs, board.RevisitReason{Code: "no-repo", Detail: "attached to no repo (draft)"})
 		}
 		if t.Value == 0 {
-			rs = append(rs, board.RevisitReason{Code: "value_unset", Detail: "value estimate missing"})
+			rs = append(rs, board.RevisitReason{Code: "value-unset", Detail: "value estimate missing"})
 		}
 		if t.Effort == 0 {
-			rs = append(rs, board.RevisitReason{Code: "effort_unset", Detail: "effort estimate missing"})
+			rs = append(rs, board.RevisitReason{Code: "effort-unset", Detail: "effort estimate missing"})
 		}
 		if isStale(t, now) {
 			days := int(now.Sub(t.Updated).Hours() / 24)
@@ -401,7 +391,7 @@ func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 		}
 		for _, dep := range t.Deps {
 			if g.IsDone(dep) {
-				rs = append(rs, board.RevisitReason{Code: "dep_done", Detail: fmt.Sprintf("dep %s is done", dep)})
+				rs = append(rs, board.RevisitReason{Code: "dep-done", Detail: fmt.Sprintf("dep %s is done", dep)})
 			}
 		}
 		if len(rs) > 0 {

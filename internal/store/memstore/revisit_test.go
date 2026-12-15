@@ -19,10 +19,10 @@ func TestRevisitMirrorsFurrowsSignals(t *testing.T) {
 		}
 	}
 	// t-jv3j: estimates set, months old, one done dep (t-t38k) — so exactly
-	// stale then dep_done, furrow's order.
+	// stale then dep-done, furrow's order (kebab-case codes since v11).
 	got := by["t-jv3j"]
-	if len(got) != 2 || !strings.HasPrefix(got[0], "stale|no update in ") || got[1] != "dep_done|dep t-t38k is done" {
-		t.Errorf("t-jv3j reasons = %v, want [stale, dep_done t-t38k] in furrow's order", got)
+	if len(got) != 2 || !strings.HasPrefix(got[0], "stale|no update in ") || got[1] != "dep-done|dep t-t38k is done" {
+		t.Errorf("t-jv3j reasons = %v, want [stale, dep-done t-t38k] in furrow's order", got)
 	}
 	if !strings.Contains(got[0], "(threshold 30d)") {
 		t.Errorf("the stale detail must name the window, got %q", got[0])
@@ -58,8 +58,8 @@ func TestRevisitMirrorsFurrowsSignals(t *testing.T) {
 	for _, r := range rows {
 		if r.ID == "t-dg7k" {
 			found = true
-			if len(r.Reasons) == 0 || r.Reasons[0].Code != "no_repo" || r.Reasons[0].Detail != "attached to no repo (draft)" {
-				t.Errorf("t-dg7k in backlog: reasons = %+v, want no_repo first with furrow's detail", r.Reasons)
+			if len(r.Reasons) == 0 || r.Reasons[0].Code != "no-repo" || r.Reasons[0].Detail != "attached to no repo (draft)" {
+				t.Errorf("t-dg7k in backlog: reasons = %+v, want no-repo first with furrow's detail", r.Reasons)
 			}
 		}
 	}

@@ -106,7 +106,7 @@ type parsedQuery struct {
 // qualifiers furrow accepts but leaves out of `furrow vocab
 // query-qualifiers`, which lists only the field-shaped ones.
 var queryKeys = map[string]bool{
-	"lane": true, "status": true, "repo": true, "label": true,
+	"lane": true, "repo": true, "label": true,
 	"is": true, "no": true, "has": true,
 	"id": true, "epic": true, "title": true, "body": true,
 }
@@ -120,25 +120,26 @@ var realButUnsupported = map[string]string{
 	"value": "ordinal comparison", "effort": "ordinal comparison",
 	"priority": "ordinal comparison", "roi": "ordinal comparison",
 	"created": "date comparison", "updated": "date comparison",
-	"closed": "date comparison", "reviewed": "date comparison",
-	"due": "date comparison", "depends-on": "graph traversal",
+	"closed": "date comparison",
+	"due":    "date comparison", "depends-on": "graph traversal",
 	"blocks": "graph traversal", "descendant-of": "graph traversal",
 	"ancestor-of": "graph traversal",
 }
 
-// isValues is `furrow vocab query-is`, verbatim.
+// isValues is `furrow vocab query-is` minus the two the fixture cannot
+// answer (unlaned, delegated — furrow v11), which are refused as unknown.
 var isValues = map[string]bool{
 	"actionable": true, "blocked": true, "stale": true, "open": true,
 	"closed": true, "draft": true, "unfiled": true, "overdue": true,
 }
 
-// presenceValues is `furrow vocab query-presence`, verbatim — the vocabulary
-// no:/has: take. Note the plurals: furrow has `deps` and `refs`, never `dep`.
+// presenceValues is `furrow vocab query-presence` minus the fields the
+// fixture does not carry (assignee-repo, claim, follows — furrow v11) — the
+// vocabulary no:/has: take. Note the plurals: furrow has `deps` and `refs`, never `dep`.
 var presenceValues = map[string]bool{
 	"label": true, "repo": true, "epic": true, "value": true,
 	"effort": true, "deps": true, "refs": true, "checklist": true,
-	"closed": true, "reviewed": true, "body": true, "due": true,
-	"repeat": true,
+	"closed": true, "body": true, "due": true, "repeat": true,
 }
 
 // queryVocab is the board-derived half of the grammar. furrow validates a
@@ -379,9 +380,6 @@ func parseQuery(s string, v queryVocab) parsedQuery {
 			}
 			continue
 		}
-		if k == "status" {
-			k = "lane"
-		}
 		t.key = k
 		parts, err := splitParts(tok, val)
 		if err != nil {
@@ -590,8 +588,6 @@ func hasField(t *board.Task, field string) bool {
 		return t.Effort > 0
 	case "closed":
 		return !t.Closed.IsZero()
-	case "reviewed":
-		return !t.Reviewed.IsZero()
 	case "due":
 		return !t.Due.IsZero()
 	case "repeat":

@@ -61,11 +61,9 @@ func TestParseQueryShapes(t *testing.T) {
 				t.Errorf("got %+v", q.terms[0])
 			}
 		}},
-		{in: "status:ready", terms: 1, check: func(t *testing.T, q parsedQuery) {
-			if q.terms[0].key != "lane" {
-				t.Errorf("status: must alias to lane, got %q", q.terms[0].key)
-			}
-		}},
+		// furrow v11 dropped the `status:` alias: exit 2,
+		// query-unknown-field, as any unknown qualifier.
+		{in: "status:ready", terms: 0, problems: 1},
 		{in: "-lane:done", terms: 1, check: func(t *testing.T, q parsedQuery) {
 			if !q.terms[0].neg {
 				t.Error("leading - must negate")
@@ -115,7 +113,9 @@ func TestParseQueryShapes(t *testing.T) {
 		}},
 		// Vocabulary furrow has and the fixture now honours.
 		{in: "no:deps", terms: 1},
-		{in: "no:refs no:due no:closed no:reviewed", terms: 4},
+		{in: "no:refs no:due no:closed no:repeat", terms: 4},
+		// `reviewed` went with `furrow review` (v11): an unknown field.
+		{in: "no:reviewed", terms: 1, problems: 1},
 		{in: "is:stale", terms: 1},
 		{in: "body:kanban", terms: 1},
 		// Anything the fixture cannot honour is a REFUSAL — furrow's -q is
@@ -407,7 +407,7 @@ func TestQueryRefusesAnUnknownLane(t *testing.T) {
 	// furrow exits 2 (unknown-lane) with the configured lanes as candidates;
 	// the fixture used to answer 0 rows, which reads as "nothing matches"
 	// when the truth is "that lane does not exist".
-	for _, q := range []string{"lane:nope", "status:nope", "lane:backlog,nope", "-lane:nope"} {
+	for _, q := range []string{"lane:nope", "lane:backlog,nope", "-lane:nope"} {
 		err := queryErr(t, q)
 		if !strings.Contains(err.Error(), "unknown lane") {
 			t.Errorf("%s should refuse as an unknown lane: %v", q, err)
@@ -438,7 +438,6 @@ func TestQueryPresenceVocabularyIsFurrows(t *testing.T) {
 		{"due", 6, all - 6},    // four open promises, t-2qyb (closed, kept its due) and t-w7ne (parked, the waiting box's due)
 		{"repeat", 2, all - 2}, // t-9sa6 weekly, t-ehk7 monthly — the fixture's two rules
 		{"closed", 10, all - 10},
-		{"reviewed", 1, all - 1}, // t-jv3j, the fixture's one review stamp
 		{"label", 18, 18},
 		{"repo", all - 1, 1}, // t-dg7k, the fixture's one draft
 		{"epic", 28, all - 28},

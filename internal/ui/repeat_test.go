@@ -102,6 +102,10 @@ func TestRepeatLineMirrorsFurrowsSeriesLineExceptTheDay(t *testing.T) {
 		{board.RepeatReport{Created: "t-succ", Due: due, Skipped: 2}, "repeat: next due " + day + " (t-succ) — 2 occurrence(s) skipped"},
 		{board.RepeatReport{Completed: true}, "repeat: series complete — no further occurrences"},
 		{board.RepeatReport{Completed: true, Skipped: 1}, "repeat: series complete — no further occurrences — 1 occurrence(s) skipped"},
+		// v11's settled day: set only when a bare-date close settled a day
+		// later than the due's, and named after the lapsed count.
+		{board.RepeatReport{Created: "t-succ", Due: due, Skipped: 2, Settled: due.AddDate(0, 0, -1)},
+			"repeat: next due " + day + " (t-succ) — 2 occurrence(s) skipped — settled through " + due.AddDate(0, 0, -1).In(board.Zone()).Format("2006-01-02")},
 	} {
 		if got := repeatLine(&tc.rep); got != tc.want {
 			t.Errorf("repeatLine(%+v) = %q, want %q", tc.rep, got, tc.want)

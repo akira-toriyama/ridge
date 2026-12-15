@@ -167,12 +167,6 @@ func (m *Model) peekContent(w int) string {
 	// calendar and the other in UTC put "due 09-02" and "created 09-01" on
 	// the same panel for one instant (measured at UTC+9).
 	stamps := []string{"updated " + ago(t.Updated), "created " + t.Created.In(board.Zone()).Format("2006-01-02")}
-	if !t.Reviewed.IsZero() {
-		// furrow's review clock, separate from updated on purpose (a review
-		// changes no content). Absent when never stamped: "reviewed never"
-		// would read as a nag on every task of a board that does not review.
-		stamps = append(stamps, "reviewed "+ago(t.Reviewed))
-	}
 	if !t.Due.IsZero() {
 		// The board's calendar (board.Zone), not UTC: an evening due renders
 		// one day early if it is formatted in the zone furrow stores it in.

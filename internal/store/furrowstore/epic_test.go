@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/akira-toriyama/ridge/internal/board"
 )
@@ -277,9 +276,9 @@ func TestContractEpicDepAddAndRm(t *testing.T) {
 	}
 
 	// A dep REF is user free text (furrow resolves an id, a unique prefix or a
-	// unique title substring), so it must ride behind `--`. Without the guard a
-	// dash-leading ref is parsed as a flag: `epic dep <id> --rm` becomes
-	// "requires at least 2 arg(s)" instead of a refusal naming the ref.
+	// unique title substring), so it rides as one `--add-dep=<ref>` token.
+	// Split in two, a dash-leading ref would be parsed as a flag of its own
+	// instead of a refusal naming the ref.
 	if err := p.EpicDepAdd(waiter, "--rm"); err == nil {
 		t.Error("a dash-leading dep ref was accepted")
 	} else {
@@ -289,10 +288,10 @@ func TestContractEpicDepAddAndRm(t *testing.T) {
 	if err := p.EpicDepRm(waiter, blocker); err != nil {
 		t.Fatalf("epic dep --rm: %v", err)
 	}
-	// Removing an edge that is not there is furrow's refusal, not a no-op —
-	// unlike adding, which is idempotent.
-	if err := p.EpicDepRm(waiter, blocker); err == nil {
-		t.Error("removing an absent epic dep was accepted; furrow refuses it")
+	// Removing an edge that is not there is a no-op since furrow v11, as
+	// adding one already there is: `epic set`'s list grammar.
+	if err := p.EpicDepRm(waiter, blocker); err != nil {
+		t.Errorf("removing an absent epic dep is a no-op in v11, got %v", err)
 	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -392,8 +391,9 @@ func TestEpicDoneEnvelopeKeepsNullAndEmptyOpenMembersApart(t *testing.T) {
 	if got := decode(`{"changed":["closed"],"open_members":[],"previous":null}`).leftOpen(); got == nil || len(got) != 0 {
 		t.Errorf("[] must decode to an empty NON-nil slice, got %#v", got)
 	}
-	some := decode(`{"changed":["closed"],"open_members":[{"id":"t-a","title":"残る","status":"backlog","repeat":""},{"id":"t-b","title":"毎週","status":"inbox","repeat":"FREQ=WEEKLY"}],"previous":{"id":"e-p","title":"前の箱"}}`)
-	want := []board.EpicOpenMember{{ID: "t-a", Title: "残る", Status: "backlog"}, {ID: "t-b", Title: "毎週", Status: "inbox", Repeat: "FREQ=WEEKLY"}}
+	// A v11 reply (furrow `v11` ee510e4, ids renamed), `previous` filled in.
+	some := decode(`{"changed":["closed"],"open_members":[{"id":"t-b","title":"毎週","lane":"inbox","repeat":"FREQ=WEEKLY"},{"id":"t-a","title":"残る","lane":"backlog","repeat":""}],"previous":{"id":"e-p","title":"前の箱"}}`)
+	want := []board.EpicOpenMember{{ID: "t-b", Title: "毎週", Status: "inbox", Repeat: "FREQ=WEEKLY"}, {ID: "t-a", Title: "残る", Status: "backlog"}}
 	if got := some.leftOpen(); !slices.Equal(got, want) {
 		t.Errorf("leftOpen = %+v, want %+v", got, want)
 	}
@@ -417,20 +417,20 @@ func TestContractEpicWaitingReachesTheSnapshot(t *testing.T) {
 	fin := labAdd(t, dir, "仕込んだ一枚", "-e", waits)
 	lab(t, dir, "furrow", "done", fin)
 	parked := labAdd(t, dir, "天地返しの一枚", "-e", waits, "--due", "2027-03-31")
-	lab(t, dir, "furrow", "set", parked, "-s", "waiting")
+	lab(t, dir, "furrow", "set", parked, "--lane", "waiting")
 
 	iced := labEpic(t, dir, "icebox に due を置いた箱", "lab/lab")
 	cold := labAdd(t, dir, "凍った一枚", "-e", iced, "--due", "2027-03-31")
-	lab(t, dir, "furrow", "set", cold, "-s", "icebox")
+	lab(t, dir, "furrow", "set", cold, "--lane", "icebox")
 
 	busy := labEpic(t, dir, "まだ開いている箱", "lab/lab")
-	labAdd(t, dir, "残る一枚", "-e", busy, "-s", "backlog")
+	labAdd(t, dir, "残る一枚", "-e", busy, "--lane", "backlog")
 	late := labAdd(t, dir, "待つ一枚", "-e", busy, "--due", "2027-03-31")
-	lab(t, dir, "furrow", "set", late, "-s", "waiting")
+	lab(t, dir, "furrow", "set", late, "--lane", "waiting")
 
 	past := labEpic(t, dir, "due が過ぎた箱", "lab/lab")
 	gone := labAdd(t, dir, "過ぎた一枚", "-e", past, "--due", "2020-01-31")
-	lab(t, dir, "furrow", "set", gone, "-s", "waiting")
+	lab(t, dir, "furrow", "set", gone, "--lane", "waiting")
 
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -466,12 +466,12 @@ func TestContractEpicWaitingReachesTheSnapshot(t *testing.T) {
 func TestContractEpicDoneDisclosesTheMembersLeftOpen(t *testing.T) {
 	p, dir := newLabProvider(t)
 	id := labEpic(t, dir, "開いたまま閉じる箱", "lab/lab")
-	open := labAdd(t, dir, "残る一枚", "-e", id, "-s", "backlog")
-	wip := labAdd(t, dir, "進行中の一枚", "-e", id, "-s", "in-progress")
+	open := labAdd(t, dir, "残る一枚", "-e", id, "--lane", "backlog")
+	wip := labAdd(t, dir, "進行中の一枚", "-e", id, "--lane", "in-progress")
 	recur := labAdd(t, dir, "毎週の一枚", "-e", id, "--repeat", "weekly", "--due", "2026-10-02")
-	labAdd(t, dir, "凍った一枚", "-e", id, "-s", "icebox")
+	labAdd(t, dir, "凍った一枚", "-e", id, "--lane", "icebox")
 	parked := labAdd(t, dir, "待つ一枚", "-e", id)
-	lab(t, dir, "furrow", "set", parked, "-s", "waiting")
+	lab(t, dir, "furrow", "set", parked, "--lane", "waiting")
 	fin := labAdd(t, dir, "済んだ一枚", "-e", id)
 	lab(t, dir, "furrow", "done", fin)
 	if err := p.Reload(); err != nil {
@@ -524,23 +524,21 @@ func TestContractEpicDoneDisclosesTheMembersLeftOpen(t *testing.T) {
 	}
 }
 
-// The box's record against the real CLI: `epic ls --json` carries the body
-// path (every box has the file — measured on the real board's 200 boxes)
-// and the clocks; note / edit --body / review take the box id as they take a
-// task's, and the re-read shows the paragraph, the replacement, and a review
-// that moved the review clock alone.
+// The box's record against the real CLI: the body is bodies/<e-id>.md (the
+// row names no path since furrow v11) and `epic ls --json` carries the clock; note / edit --body take the box id as they take a task's,
+// and the re-read shows the paragraph and the replacement.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 // on PATH — which is CI's bite job, so the gate can never judge it there
-func TestContractEpicBodyNoteAndReviewRoundTrip(t *testing.T) {
+func TestContractEpicBodyAndNoteRoundTrip(t *testing.T) {
 	p, dir := newLabProvider(t)
 	box := labEpic(t, dir, "記録を持つ箱", "lab/lab")
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	e := p.Board().Epic(box)
-	if e == nil || e.Updated.IsZero() || !e.Reviewed.IsZero() {
-		t.Fatalf("a fresh box carries updated and no review: %+v", e)
+	if e == nil || e.Updated.IsZero() {
+		t.Fatalf("a fresh box carries updated: %+v", e)
 	}
 	if err := p.PersistNote(box, "進捗を一段落"); err != nil {
 		t.Fatalf("note on a box: %v", err)
@@ -561,20 +559,5 @@ func TestContractEpicBodyNoteAndReviewRoundTrip(t *testing.T) {
 	e = p.Board().Epic(box)
 	if e.Body != "# 箱\n\n置き換えた本文\n" {
 		t.Errorf("the re-read must carry the replacement: %q", e.Body)
-	}
-	updated := e.Updated
-	// updated has second precision and the edit above landed ~100ms ago: a
-	// review that DID bump it would stamp the same second and pass the
-	// equality below (found by review), so the check waits the second out.
-	time.Sleep(1100 * time.Millisecond)
-	if err := p.PersistReview(box); err != nil {
-		t.Fatalf("review on a box: %v", err)
-	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	e = p.Board().Epic(box)
-	if e.Reviewed.IsZero() || !e.Updated.Equal(updated) {
-		t.Errorf("review must stamp Reviewed alone: reviewed=%v updated %v → %v", e.Reviewed, updated, e.Updated)
 	}
 }

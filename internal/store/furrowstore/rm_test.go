@@ -25,7 +25,7 @@ func TestContractRemovePreviewsRefusesAndSevers(t *testing.T) {
 	p, dir := newLabProvider(t)
 	target := labAdd(t, dir, "取り下げる一枚", "--due", "2027-03-31", "--repeat", "weekly")
 	waiter := labAdd(t, dir, "待つ一枚")
-	lab(t, dir, "furrow", "dep", waiter, target)
+	lab(t, dir, "furrow", "set", waiter, "--add-dep", target)
 	linker := labAdd(t, dir, "言及する一枚", "--body", "see [["+target+"]] first")
 	alone := labAdd(t, dir, "誰も指さない一枚")
 
@@ -109,7 +109,7 @@ func TestContractEpicRemoveUnfilesMembersUnderForce(t *testing.T) {
 	box := labEpic(t, dir, "取り下げる箱", "lab/lab")
 	member := labAdd(t, dir, "会員の一枚", "-e", box)
 	other := labEpic(t, dir, "後で開く箱", "lab/lab")
-	lab(t, dir, "furrow", "epic", "dep", other, "--", box)
+	lab(t, dir, "furrow", "epic", "set", other, "--add-dep", box)
 
 	if _, err := p.EpicRemove(box, board.RemoveOptions{}); err == nil || !strings.Contains(err.Error(), "referenced") {
 		t.Fatalf("the plain dry run of a referenced box must be refused with furrow's kind, got %v", err)
@@ -148,23 +148,13 @@ func TestContractEpicRemoveUnfilesMembersUnderForce(t *testing.T) {
 	}
 }
 
-// The asset transfer against a furrow that has it (furrow #345 — newer than
-// the v6.0.0 pin, so this skips there): an attached image goes with its
-// task, and one another body still shows is kept and says who holds it. The
-// binary is told apart by the report shape its `rm -h` prints — v6.0.0's is
-// `{dry_run, force, tasks, references}`, dev's ends in `references, assets}`
-// — because the report itself cannot: an absent key and an empty transfer
-// decode alike (CI ran this once against the pin, unskipped, on the word
-// "assets" alone, which the prose of both helps carries).
+// The asset transfer (furrow #345): an attached image goes with its task,
+// and the preview and the apply report the same transfer.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 // on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractRemoveReportsTheAssetTransfer(t *testing.T) {
 	p, dir := newLabProvider(t)
-	help := strings.Join(strings.Fields(string(lab(t, dir, "furrow", "rm", "-h"))), " ")
-	if !strings.Contains(help, "references, assets}") {
-		t.Skip("this furrow's rm report carries no asset transfer (#345 is newer than v6.0.0)")
-	}
 	png := filepath.Join(t.TempDir(), "shot.png")
 	if err := os.WriteFile(png, []byte("\x89PNG\r\n\x1a\n"), 0o600); err != nil {
 		t.Fatal(err)

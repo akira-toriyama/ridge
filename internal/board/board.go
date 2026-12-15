@@ -105,7 +105,6 @@ type Task struct {
 	Created      time.Time
 	Updated      time.Time
 	Closed       time.Time
-	Reviewed     time.Time
 	Due          time.Time // zero = no promise
 	Repeat       string    // furrow's compiled RRULE; "" = not repeating. A close consumes it (MoveTo mirrors that); never expanded here
 	RepeatAnchor time.Time // the series start, present iff Repeat is
@@ -163,7 +162,7 @@ type Lane struct {
 
 // DisplayName is the lane as a HUMAN reads it — "In progress", not the
 // `in-progress` slug. Presentation only: Name stays the slug everywhere the
-// model, the filter grammar and `furrow set --status` are concerned.
+// model, the filter grammar and `furrow set --lane` are concerned.
 func (l Lane) DisplayName() string {
 	s := strings.ReplaceAll(l.Name, "-", " ")
 	if s == "" {
@@ -191,10 +190,9 @@ var boardLanes = []Lane{
 //
 //   - Stored — Title, Goal, Labels, Repos, Meta, and the two PERMANENT-channel
 //     declarations Standing/Pinned. `furrow epic set` writes exactly these.
-//     Body and Reviewed are stored too, by `edit --body` / `note` and by
-//     `review`, which take a box id as they take a task's; SetEpicBody,
-//     AppendEpicNote and ReviewEpic are their optimistic halves, and Updated
-//     is the stamp the first two advance.
+//     Body is stored too, by `edit --body` / `note`, which take a box id as
+//     they take a task's; SetEpicBody and AppendEpicNote are their optimistic
+//     halves, and Updated is the stamp they advance.
 //   - Active — at most ONE box per repo, and a box spanning several repos
 //     consumes a slot in each. furrow's to enforce, and it REFUSES a second
 //     box for a repo rather than stealing the slot, so ridge must never
@@ -205,7 +203,7 @@ var boardLanes = []Lane{
 //     Closed makes OpenDeps look re-derivable, and over this read it genuinely
 //     is — measured, a dep is in open_deps exactly when it resolves to a box
 //     that is not closed. Deriving it anyway would still be wrong: it would be
-//     a SECOND rule, kept in step with `furrow epic dep --list` by nothing but
+//     a SECOND rule, kept in step with `furrow epic show`'s deps by nothing but
 //     attention. The fixture
 //     tests assert the equivalence; the code does not implement it.
 //     The one derivation kept is Board.OpenMembers: furrow computes the open
@@ -221,7 +219,7 @@ var boardLanes = []Lane{
 // surface's own call: Epics() is the open ones, EpicsAll() is everything, and
 // the split is deliberate — see Epics().
 //
-// Deps is the epic-to-epic edge furrow's `epic dep` records: "open this box
+// Deps is the epic-to-epic edge `furrow epic set --add-dep` records: "open this box
 // after those close". It is INFORMATION, not enforcement — furrow itself
 // warns and proceeds — so ridge renders it and gates nothing on it. OpenDeps
 // is the subset still waiting (a dep on a closed epic is simply satisfied),
@@ -241,12 +239,11 @@ type EpicInfo struct {
 
 	Closed time.Time // zero = open
 
-	// The box's two clocks as furrow serves them: edit --body and note
-	// stamp Updated, review stamps Reviewed alone (zero = never).
-	Updated  time.Time
-	Reviewed time.Time
+	// Updated is the box's clock as furrow serves it: edit --body and note
+	// stamp it.
+	Updated time.Time
 	// Body is the box's prose — the goal context and the activation log
-	// `epic activate --reason` appends — read from the store like a task's.
+	// `epic activate --note` appends — read from the store like a task's.
 	Body string
 
 	Done     int
@@ -345,8 +342,8 @@ func (b *Board) indexEpics() {
 // one — ask for EpicsAll.
 //
 // It is a precomputed COPY, so it does not alias Epic(id). The store swaps a
-// fresh board in for every store-first epic write; the three optimistic box
-// writes (SetEpicBody, AppendEpicNote, ReviewEpic) DO write through that
+// fresh board in for every store-first epic write; the two optimistic box
+// writes (SetEpicBody, AppendEpicNote) DO write through that
 // pointer, and each re-indexes so this copy follows — a test that writes
 // through it without re-indexing will not see its edit here.
 func (b *Board) Epics() []EpicInfo { return b.epicsOpen }
@@ -1052,34 +1049,8 @@ func (b *Board) AppendEpicNote(id, text string) error {
 	return nil
 }
 
-// ReviewEpic is Review on a box: Reviewed alone, Updated untouched (furrow's
-// review stamps the review clock and nothing else on either entity).
-func (b *Board) ReviewEpic(id string) error {
-	e, err := b.mustEpic(id)
-	if err != nil {
-		return err
-	}
-	e.Reviewed = nowFn().UTC().Truncate(time.Second)
-	b.indexEpics()
-	return nil
-}
-
-// Review stamps Reviewed and nothing else — the optimistic half of
-// Provider.PersistReview. Updated is deliberately untouched: furrow's
-// ReviewTask writes the review clock alone ("a review changes no content"),
-// and a local Updated bump would make the card look edited until the re-read
-// took it back.
-func (b *Board) Review(id string) error {
-	t, err := b.mustTask(id)
-	if err != nil {
-		return err
-	}
-	t.Reviewed = nowFn().UTC().Truncate(time.Second)
-	return nil
-}
-
 // DepAdd makes id wait on dep and stamps Updated — the optimistic half of
-// Provider.PersistDepAdd. It mirrors `furrow dep`'s contract the way ParseDue
+// Provider.PersistDepAdd. It mirrors `furrow set --add-dep`'s contract the way ParseDue
 // mirrors --due: every dep must exist, adding is acyclic and idempotent. Keep
 // it a mirror — a form this refuses is a form the UI cannot reach at all, and
 // the acyclic walk here only has to hold until the persist's own verdict.

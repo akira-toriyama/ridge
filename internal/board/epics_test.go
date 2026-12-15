@@ -129,11 +129,11 @@ func TestOpenMembersIsTheNonTerminalSetAndParkedIsTheRest(t *testing.T) {
 	}
 }
 
-// The box's record and review clock, the optimistic halves of the three
-// Persist* a box id rides (furrow's edit / note / review take either
-// entity): the same refusals as a task's, Updated advanced by the two prose
-// writes and not by the stamp, and Epics() — a COPY — kept in step.
-func TestEpicBodyNoteAndReviewApplyAndKeepTheOpenCopyInStep(t *testing.T) {
+// The box's record, the optimistic halves of the two Persist* a box id
+// rides (furrow's edit / note take either entity): the same refusals as a
+// task's, Updated advanced by both prose writes, and Epics() — a COPY — kept
+// in step.
+func TestEpicBodyAndNoteApplyAndKeepTheOpenCopyInStep(t *testing.T) {
 	b := epicBoard()
 	if err := b.SetEpicBody("e-open1", " \n"); err == nil {
 		t.Error("an empty replacement must be refused — a body is never cleared")
@@ -160,20 +160,8 @@ func TestEpicBodyNoteAndReviewApplyAndKeepTheOpenCopyInStep(t *testing.T) {
 	if e.Updated.IsZero() {
 		t.Error("the prose writes must stamp Updated")
 	}
-	// Seeded back, not read: the note above and the review below land in
-	// the same wall-clock second, and both truncate to it — an Updated
-	// captured from the note could not tell a review that bumps it from one
-	// that does not (found by review; refs_test seeds for the same reason).
-	e.Updated = time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)
-	updated := e.Updated
-	if err := b.ReviewEpic("e-open1"); err != nil {
-		t.Fatal(err)
-	}
-	if e = b.Epic("e-open1"); e.Reviewed.IsZero() || !e.Updated.Equal(updated) {
-		t.Errorf("review stamps Reviewed alone: reviewed=%v updated %v → %v", e.Reviewed, updated, e.Updated)
-	}
 	for _, open := range b.Epics() {
-		if open.ID == "e-open1" && (open.Body != e.Body || !open.Reviewed.Equal(e.Reviewed)) {
+		if open.ID == "e-open1" && (open.Body != e.Body || !open.Updated.Equal(e.Updated)) {
 			t.Errorf("Epics() is a copy and must be re-indexed after a box write: %+v", open)
 		}
 	}

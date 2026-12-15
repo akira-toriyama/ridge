@@ -270,9 +270,6 @@ func (m *Model) onNormalKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.editCmd(t)
 		}
 
-	case key.Matches(msg, m.keys.Review):
-		return m.reviewCmd()
-
 	case key.Matches(msg, m.keys.Note):
 		return m.enterNote()
 
@@ -337,29 +334,4 @@ func dropBlockedToken(raw string) (string, bool) {
 		keep = append(keep, f)
 	}
 	return strings.Join(keep, " "), had
-}
-
-// reviewCmd is the `i` key: stamp the selected task reviewed. Optimistic like
-// done — Board.Review sets the clock, `furrow review` records it — and the
-// note is the only visible change on the board itself: the peek's stamps line
-// is where the clock shows.
-func (m *Model) reviewCmd() tea.Cmd {
-	t := m.curTask()
-	if t == nil {
-		m.note("nothing selected — a review stamps a task")
-		return nil
-	}
-	id := t.ID
-	if m.refuseWhileRollingBack("review " + id) {
-		return nil
-	}
-	if err := m.b.Review(id); err != nil {
-		m.fail("%v", err)
-		return nil
-	}
-	m.syncPeek()
-	m.note("reviewed %s", id)
-	return m.enqueuePersist("review "+id, func() ([]string, error) {
-		return nil, m.prov.PersistReview(id)
-	})
 }

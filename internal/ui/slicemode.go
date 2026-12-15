@@ -738,10 +738,11 @@ func (m *Model) sliceRowBody(r sliceRow, li int, style lg.Style, hi bool) string
 		// one block rather than a column of glyphs. Two deliberate steps past
 		// boxRowLine, which dims the title alone: here the suffix dims too (the
 		// panel has no id chip to carry the contrast), and so does the stuck
-		// marker below — a box furrow reports closed AND stuck (e-6k9x on the
-		// real board, 2026-09-11) has nothing left to act on, so one
-		// warn-coloured cell in a dim row would be the loudest thing in the
-		// list.
+		// marker below. furrow reports stuck only on a box `next` reads
+		// (active or pinned) since 332d064, in v11, so a closed box no longer
+		// carries it (e-6k9x on the real board did, 2026-09-11); were one to,
+		// one warn-coloured cell in a dim row would be the loudest thing in
+		// the list.
 		sufStyle = th.dim
 		if !hi {
 			titleStyle = th.dim
