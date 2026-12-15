@@ -14,8 +14,8 @@ import (
 	"github.com/akira-toriyama/ridge/internal/board"
 )
 
-// The field-edit overlay (t-5zjj): everything `furrow set/retitle/repo/check`
-// can record, editable without leaving the board. GitHub's analogue is cell
+// The field-edit overlay (t-5zjj): everything `furrow set/check` can
+// record, editable without leaving the board. GitHub's analogue is cell
 // editing (Enter toggles it) plus the side panel's field controls; the panel
 // itself is undocumented, so the shape here is ridge's own — one menu, one
 // sub-editor per field, Esc walks back out. The walk itself is overlayShell's

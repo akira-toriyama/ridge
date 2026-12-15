@@ -926,7 +926,7 @@ func (p *Store) EpicAdd(title string, o board.EpicAddOptions) (string, error) {
 	for _, r := range o.Repos {
 		args = append(args, "-r", r)
 	}
-	// `--` before the title, for the same reason `add` and `retitle` need it:
+	// `--` before the title, for the same reason `add` needs it:
 	// a leading dash is read as a shorthand flag and refused (measured on
 	// v4.0.0: exit 2, kind validation).
 	args = append(args, "--", title)

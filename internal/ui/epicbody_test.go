@@ -95,7 +95,7 @@ func TestEpicBodyEditorResultLandsOnTheBox(t *testing.T) {
 }
 
 // `e` is refused while a store-first write of this overlay has landed
-// unread: `epic activate --reason` appends to the record furrow-side, and a
+// unread: `epic activate --note` appends to the record furrow-side, and a
 // $EDITOR round trip started on the pre-activation Body would hand
 // PersistBody a replacement without that line (found by review).
 func TestEpicBodyEditorIsRefusedInsideAStoreFirstWindow(t *testing.T) {

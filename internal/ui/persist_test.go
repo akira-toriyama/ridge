@@ -41,7 +41,7 @@ type scriptedProvider struct {
 	// read" answer, which is what an unscripted close answers with.
 	epicLeft []board.EpicOpenMember
 	// repeat is the series report a close answers with — PersistDone's, and
-	// PersistMove's when the lane is done (`set -s done` closes too). nil =
+	// PersistMove's when the lane is done (`set --lane done` closes too). nil =
 	// the task carried no rule, which is every task unless a test says so.
 	// doneErr is PersistDone's scripted refusal (nil = accepted), like moveErr.
 	repeat  *board.RepeatReport

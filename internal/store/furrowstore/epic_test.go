@@ -63,7 +63,7 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 
 	// `epic add --json` answers ONE object shaped like an `epic ls` row (minus
 	// progress/stuck), and a leading dash in the title needs `--` exactly as
-	// `add` and `retitle` do.
+	// `add` does.
 	const dashTitle = "-r は flag ではなく箱の名前"
 	id, err := p.EpicAdd(dashTitle, board.EpicAddOptions{
 		Goal: "最初のゴール", Labels: []string{"tui"}, Repos: []string{"lab/lab"},
@@ -197,7 +197,7 @@ func TestContractEpicActivateHoldsOneSlotPerRepo(t *testing.T) {
 		t.Fatalf("%s did not become active", first)
 	}
 
-	// --reason is the whole point of collecting one: furrow appends it to the
+	// --note is the whole point of collecting one: furrow appends it to the
 	// box's own body as the activation record, which is what keeps a switch
 	// visible to the next session. Dropping the flag rode the suite green.
 	// The path is this test's own t.TempDir() plus an id furrow just minted (G304).

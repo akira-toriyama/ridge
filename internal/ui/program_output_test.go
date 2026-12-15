@@ -43,7 +43,7 @@ func TestProgramActuallyRendersTheBoardToItsOutput(t *testing.T) {
 		"36 tasks", // the counter
 		// The lane headers, in their DISPLAY form. The model keeps the furrow
 		// slug (`in-progress`) — that is what the filter grammar and
-		// `furrow set --status` take — and only the header renders it the way a
+		// `furrow set --lane` takes — and only the header renders it the way a
 		// human reads it, the way GitHub shows the single-select option value.
 		"Inbox", "Backlog", "Ready", "In progress",
 		"╭", "╰", // at least one card was actually drawn

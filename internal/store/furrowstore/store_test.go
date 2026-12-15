@@ -841,8 +841,9 @@ func TestLanesFromDropsTerminalLanesFromNext(t *testing.T) {
 }
 
 // furrow #331 (board layout v10): a task carries a repeat rule, and closing
-// it — by `done` or by `set -s <done>` — writes the next occurrence in the
-// same write and answers with a `repeat` report. Both roads must surface the
+// it — by `done` or by `set --lane <done>` — writes the next occurrence in
+// the same write and answers with a series report (`repeat_report` since
+// v11). Both roads must surface the
 // successor's id: it exists nowhere else until the re-read.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
@@ -903,7 +904,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID || mv.Repeat.Completed {
-		t.Fatalf("set -s done answered no usable series report: %+v", mv.Repeat)
+		t.Fatalf("set --lane done answered no usable series report: %+v", mv.Repeat)
 	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)

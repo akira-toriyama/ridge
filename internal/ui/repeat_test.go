@@ -143,9 +143,9 @@ func TestDoneAnnouncesTheSuccessorAfterTheGesturesOwnNote(t *testing.T) {
 }
 
 // The same close by the other road, through the gesture's own commit path —
-// a placement into the done lane is `furrow set -s done`, which advances the
-// series exactly as `done` does. With no respace the label leads; with one,
-// the respace note does.
+// a placement into the done lane is `furrow set --lane done`, which advances
+// the series exactly as `done` does. With no respace the label leads; with
+// one, the respace note does.
 func TestMoveIntoDoneAnnouncesTheSuccessorThroughCommitMove(t *testing.T) {
 	m, p := scriptedModel(t)
 	due := time.Date(2026, 10, 8, 14, 59, 59, 0, time.UTC)
