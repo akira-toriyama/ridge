@@ -894,7 +894,12 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if succ.Repeat != "FREQ=WEEKLY" || !succ.Due.Equal(rep.Due) {
 		t.Errorf("successor carries repeat=%q due=%v, want the rule and the reported due %v", succ.Repeat, succ.Due, rep.Due)
 	}
-	if prev := p.Board().Task(id); prev.Repeat != "" || prev.Status != p.Board().DoneLane() {
+	prev := p.Board().Task(id)
+	if prev == nil {
+		// A load that drops closed tasks (a bare v11 `ls`) lands here.
+		t.Fatalf("the closed occurrence %s is not on the re-read board", id)
+	}
+	if prev.Repeat != "" || prev.Status != p.Board().DoneLane() {
 		t.Errorf("the closed occurrence must lose the rule and sit in done: %q %s", prev.Repeat, prev.Status)
 	}
 
