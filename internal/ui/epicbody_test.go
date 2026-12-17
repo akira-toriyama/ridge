@@ -70,33 +70,6 @@ func TestEpicBodyStageShowsTheRecordAndAppendsANote(t *testing.T) {
 	}
 }
 
-// The reviewed row is a gate; ⏎ stamps furrow's review clock on the box —
-// Reviewed alone, Updated untouched — and the row reads the stamp.
-func TestEpicReviewedRowStampsTheReviewClock(t *testing.T) {
-	m := boxOverlay(t, "e-c4mt")
-	if e := m.b.Epic("e-c4mt"); !e.Reviewed.IsZero() {
-		t.Fatal("setup: e-c4mt is never reviewed on the fixture")
-	}
-	if !strings.Contains(frame(m), "never") {
-		t.Error("the reviewed row must read never before the stamp")
-	}
-	updated := m.b.Epic("e-c4mt").Updated
-	m.epic.menuIdx = int(epicFieldReviewed)
-	press(m, "enter")
-	if m.epic.stage != stageGate || !strings.Contains(frame(m), "stamp reviewed") {
-		t.Fatalf("the reviewed row must open its gate: %+v", m.epic)
-	}
-	press(m, "enter")
-	e := m.b.Epic("e-c4mt")
-	if e.Reviewed.IsZero() || !e.Updated.Equal(updated) {
-		t.Errorf("⏎ must stamp Reviewed alone: %+v", e)
-	}
-	if m.epic.stage != stageMenu || strings.Contains(frame(m), "never") {
-		t.Error("the row must read the stamp back in the menu")
-	}
-	drainPersists(m, t)
-}
-
 // `e` in the body stage hands the record to $EDITOR, and the result lands
 // through the same path a task's does — on the box.
 func TestEpicBodyEditorResultLandsOnTheBox(t *testing.T) {
@@ -122,7 +95,7 @@ func TestEpicBodyEditorResultLandsOnTheBox(t *testing.T) {
 }
 
 // `e` is refused while a store-first write of this overlay has landed
-// unread: `epic activate --reason` appends to the record furrow-side, and a
+// unread: `epic activate --note` appends to the record furrow-side, and a
 // $EDITOR round trip started on the pre-activation Body would hand
 // PersistBody a replacement without that line (found by review).
 func TestEpicBodyEditorIsRefusedInsideAStoreFirstWindow(t *testing.T) {
@@ -233,9 +206,8 @@ func TestEpicBodyCellReadsTheRecordsShape(t *testing.T) {
 	}
 }
 
-// The strip states the record and the review clock, the two facts the rows
-// edit.
-func TestBoxStripNamesTheRecordAndTheReviewClock(t *testing.T) {
+// The strip states the record, the fact the body row edits.
+func TestBoxStripNamesTheRecord(t *testing.T) {
 	m := boardModel(t, 240, 50)
 	m.openBoxes()
 	for _, r := range m.buildBoxes().Rows {
@@ -244,7 +216,7 @@ func TestBoxStripNamesTheRecordAndTheReviewClock(t *testing.T) {
 		}
 	}
 	out := frame(m)
-	for _, want := range []string{"body 4 line(s)", "reviewed "} {
+	for _, want := range []string{"body 4 line(s)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the strip lost %q", want)
 		}

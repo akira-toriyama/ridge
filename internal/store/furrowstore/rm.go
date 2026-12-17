@@ -9,23 +9,22 @@ import (
 )
 
 // rmJSON is `furrow rm --json` and `furrow epic rm --json`: one report each,
-// preview and apply alike. tasks are `ls` rows as the targets were, epic is
-// the box, references is furrow's reference shape (all in v6.0.0, CI's pin).
-// assets is furrow #345 (2026-09-15, after the tag): the pinned release's
-// report carries no such key (measured on a v6.0.0 build, 2026-09-27) and
-// decodes to the empty transfer, so the gate's asset line and the landing
-// note's asset words appear only against a newer furrow; the shape is pinned
-// by a canned reply (rm_unit_test.go) and, where the binary has it, by the
-// attach contract test.
+// preview and apply alike. tasks are `ls` rows as the targets were, epics is
+// the epic rows `epic rm` names (an array since furrow v11, #621), references
+// is furrow's reference shape, assets the attachment transfer (furrow #345).
+// references' followers and successors (v11) are not read: ridge writes
+// neither edge.
 type rmJSON struct {
 	DryRun     bool       `json:"dry_run"`
 	Force      bool       `json:"force"`
 	Tasks      []taskJSON `json:"tasks"`
-	Epic       *epicJSON  `json:"epic"`
+	Epics      []epicJSON `json:"epics"`
 	References struct {
-		Deps  []refEdgeJSON `json:"deps"`
+		Deps []refEdgeJSON `json:"deps"`
+		// from is the record whose body holds the link (v11 #619; `body`
+		// before).
 		Links []struct {
-			Body string `json:"body"`
+			From string `json:"from"`
 			To   string `json:"to"`
 		} `json:"links"`
 		Members []struct {
@@ -53,14 +52,15 @@ func (r rmJSON) toReport() board.RemoveReport {
 	for _, t := range r.Tasks {
 		rep.Tasks = append(rep.Tasks, board.RemovedTask{ID: t.ID, Title: t.Title, Repeat: t.Repeat, Due: fromPtr(t.Due)})
 	}
-	if r.Epic != nil {
-		rep.Epic = &board.RemovedEpic{ID: r.Epic.ID, Title: r.Epic.Title, Active: r.Epic.Active}
+	if len(r.Epics) > 0 {
+		e := r.Epics[0]
+		rep.Epic = &board.RemovedEpic{ID: e.ID, Title: e.Title, Active: e.Active}
 	}
 	for _, d := range r.References.Deps {
 		rep.References.Deps = append(rep.References.Deps, board.RefEdge{From: d.From, To: d.To})
 	}
 	for _, l := range r.References.Links {
-		rep.References.Links = append(rep.References.Links, board.RefLink{Body: l.Body, To: l.To})
+		rep.References.Links = append(rep.References.Links, board.RefLink{Body: l.From, To: l.To})
 	}
 	for _, m := range r.References.Members {
 		rep.References.Members = append(rep.References.Members, board.RefMember{Task: m.Task, Epic: m.Epic})
@@ -149,7 +149,7 @@ func (p *Store) Remove(ids []string, o board.RemoveOptions) (board.RemoveReport,
 }
 
 // EpicRemove is `furrow epic rm <id>` (board.Provider): the same contract
-// over one box.
+// over one box. The report names it as the one element of `epics`.
 func (p *Store) EpicRemove(id string, o board.RemoveOptions) (board.RemoveReport, error) {
 	if err := board.ValidateSweepIDs("epic rm", []string{id}); err != nil {
 		return board.RemoveReport{}, err
@@ -165,7 +165,7 @@ func (p *Store) EpicRemove(id string, o board.RemoveOptions) (board.RemoveReport
 	if err := checkRmReply("epic rm", reply, o); err != nil {
 		return board.RemoveReport{}, err
 	}
-	if reply.Epic == nil || reply.Epic.ID != id {
+	if len(reply.Epics) != 1 || reply.Epics[0].ID != id {
 		return board.RemoveReport{}, fmt.Errorf("furrow epic rm: the report does not name %s", id)
 	}
 	return reply.toReport(), nil

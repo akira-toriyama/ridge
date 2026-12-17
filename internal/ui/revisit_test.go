@@ -59,7 +59,7 @@ func TestRevisitLensNarrowsToFurrowsFlaggedSet(t *testing.T) {
 	}
 	m.peekOpen = true
 	out := ansiStrip(m.peekContent(70))
-	for _, want := range []string{glyphRevisit + " revisit", "dep_done dep t-t38k is done", "stale no update in"} {
+	for _, want := range []string{glyphRevisit + " revisit", "dep-done dep t-t38k is done", "stale no update in"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("peek lacks %q:\n%s", want, out)
 		}
@@ -123,54 +123,7 @@ func TestRevisitOptionOpensWithTheLensOn(t *testing.T) {
 	}
 }
 
-// `i` stamps the review clock and only that: Reviewed moves, Updated does
-// not, the write reaches the store path, and the peek shows the stamp.
-func TestReviewKeyStampsReviewedAndLeavesUpdated(t *testing.T) {
-	m := boardModel(t, 200, 40)
-	if !m.selectID("t-9sa6", false) {
-		t.Fatal("t-9sa6 is not on the fixture board")
-	}
-	before := *m.b.Task("t-9sa6")
-	if !before.Reviewed.IsZero() {
-		t.Fatal("t-9sa6 must start unreviewed for this test to mean anything")
-	}
-	press(m, "i")
-	got := m.b.Task("t-9sa6")
-	if got.Reviewed.IsZero() {
-		t.Fatal("i did not stamp Reviewed")
-	}
-	if !got.Updated.Equal(before.Updated) {
-		t.Errorf("i moved Updated %v -> %v; a review changes no content", before.Updated, got.Updated)
-	}
-	if !strings.Contains(m.status, "reviewed t-9sa6") {
-		t.Errorf("status = %q, want the stamp named", m.status)
-	}
-	drainPersists(m, t)
-	m.peekOpen = true
-	if out := ansiStrip(m.peekContent(70)); !strings.Contains(out, "reviewed 0m ago") {
-		t.Errorf("the peek's stamps line must show the review clock:\n%s", out)
-	}
-}
-
-// The rollback window refuses the stamp like every other write — and BEFORE
-// the local apply, so the board does not show a clock the store never got.
-func TestReviewKeyRefusedWhileRollingBack(t *testing.T) {
-	m := boardModel(t, 200, 40)
-	if !m.selectID("t-9sa6", false) {
-		t.Fatal("t-9sa6 is not on the fixture board")
-	}
-	m.rollingBack = true
-	press(m, "i")
-	if !m.b.Task("t-9sa6").Reviewed.IsZero() || len(m.pending) != 0 {
-		t.Errorf("the refusal must be total: reviewed=%v pending=%d",
-			m.b.Task("t-9sa6").Reviewed, len(m.pending))
-	}
-	if !strings.Contains(m.status, "review t-9sa6 dropped") {
-		t.Errorf("status = %q, want the refusal named", m.status)
-	}
-}
-
-// The two peek lines the lens adds (the third stamp and the reason line)
+// The stamps line and the reason line the lens adds under it
 // must fit the box at every size, with CJK titles around them; the general
 // box-fit sweep never turns the lens on, so it cannot see them.
 func TestRevisitPeekLinesFitTheirBox(t *testing.T) {
@@ -185,7 +138,7 @@ func TestRevisitPeekLinesFitTheirBox(t *testing.T) {
 		_, _, w, _ := m.peekBox()
 		inner := maxInt(10, w-4)
 		out := ansiStrip(m.peekContent(inner))
-		if !strings.Contains(out, "reviewed ") || !strings.Contains(out, glyphRevisit+" revisit") {
+		if !strings.Contains(out, "updated ") || !strings.Contains(out, glyphRevisit+" revisit") {
 			t.Fatalf("%dx%d peek lacks the stamp or the reason line:\n%s", size[0], size[1], out)
 		}
 		for i, line := range strings.Split(out, "\n") {

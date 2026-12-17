@@ -41,7 +41,7 @@ type scriptedProvider struct {
 	// read" answer, which is what an unscripted close answers with.
 	epicLeft []board.EpicOpenMember
 	// repeat is the series report a close answers with — PersistDone's, and
-	// PersistMove's when the lane is done (`set -s done` closes too). nil =
+	// PersistMove's when the lane is done (`set --lane done` closes too). nil =
 	// the task carried no rule, which is every task unless a test says so.
 	// doneErr is PersistDone's scripted refusal (nil = accepted), like moveErr.
 	repeat  *board.RepeatReport
@@ -160,13 +160,6 @@ func (p *scriptedProvider) PersistNote(id, _ string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls = append(p.calls, "note "+id)
-	return nil
-}
-
-func (p *scriptedProvider) PersistReview(id string) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.calls = append(p.calls, "review "+id)
 	return nil
 }
 
@@ -446,9 +439,9 @@ func TestSyncNoteNamesWhatWasPublishedAndWhatWasNot(t *testing.T) {
 		{"complete, nothing named", board.SyncReport{Complete: true}, ""},
 		{"published", board.SyncReport{Complete: true, Committed: []string{"t-a", "t-b"}}, "published 2: t-a, t-b"},
 		{"pending", board.SyncReport{Committed: []string{"t-a"}, Pending: []string{"t-h"}},
-			"published 1: t-a · NOT published 1: t-h (modified here — furrow sync -b <id> publishes yours)"},
+			"published 1: t-a · NOT published 1: t-h (modified here — furrow sync --include-body <id> publishes yours)"},
 		{"pending and a stash", board.SyncReport{Pending: []string{"t-h"}, Stash: 1},
-			"NOT published 1: t-h (modified here — furrow sync -b <id> publishes yours) · stash left behind: 1 (furrow sync --json)"},
+			"NOT published 1: t-h (modified here — furrow sync --include-body <id> publishes yours) · stash left behind: 1 (furrow sync --json)"},
 		{"stash alone", board.SyncReport{Stash: 2}, "stash left behind: 2 (furrow sync --json)"},
 		{"incomplete for a reason furrow did not name", board.SyncReport{}, "incomplete — furrow sync --json says what is left"},
 	}

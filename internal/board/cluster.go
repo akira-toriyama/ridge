@@ -10,7 +10,7 @@ import "sort"
 // It lives here rather than in the renderer for the same reason BlockedBy does:
 // "which tasks are one tangle" is a fact about the board, not about a frame.
 // It is NOT delegated to furrow because furrow has no command of this shape —
-// `furrow dep --list` and the `depends-on:`/`ancestor-of:` query qualifiers are
+// `furrow show`'s deps/blocks and the `depends-on:`/`ancestor-of:` query qualifiers are
 // all rooted on ONE id, and no JSON shape carries a component or a depth. So
 // this is the same deal Blocks already struck: pure topology over the forward
 // edges furrow does hand back, adding no judgment of its own about what a dep,

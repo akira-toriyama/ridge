@@ -136,7 +136,6 @@ func TestDemoRefusalNamesTheMissingShape(t *testing.T) {
 		{"epicwaiting", "parked until a due"},
 		{"epicbody", "carries a record"},
 		{"epicnote", "carries a record"},
-		{"epicreview", "carries a record"},
 		{"epicbodybusy", "carries a record"},
 		{"rmreferenced", "something references"},
 		{"rmrepeat", "repeat rule"},

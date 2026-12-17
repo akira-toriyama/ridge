@@ -8,7 +8,9 @@ import (
 	"github.com/akira-toriyama/ridge/internal/board"
 
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,8 +37,8 @@ type Store struct {
 	// Sync's doc says why the adapter names them. Guarded by mu.
 	dirty map[string]uint64
 	gen   uint64
-	// bodyPaths is the file each record was read from at the last load, by
-	// id — ReadBody's target. Swapped together with b.
+	// bodyPaths is the file of each record the last load saw, by id —
+	// ReadBody's target. Swapped together with b.
 	bodyPaths map[string]string
 }
 
@@ -76,12 +78,10 @@ func (p *Store) Reload() error {
 	return nil
 }
 
-// ReadBody re-reads id's record from the file the last load read it from
-// (board.Provider): one file, no furrow process. An id that load did not
-// see is an error, spelled as memstore's — a record added since arrives
-// with the next Reload, as its metadata does. An id whose JSON named no
-// file reads empty, as the load read it (the editor then opens on nothing,
-// as before).
+// ReadBody re-reads id's record from its file (board.Provider): one file, no
+// furrow process. An id that load did not see is an error, spelled as
+// memstore's — a record added since arrives with the next Reload, as its
+// metadata does. A missing file reads empty, as the load reads it.
 func (p *Store) ReadBody(id string) (string, error) {
 	p.mu.Lock()
 	path, ok := p.bodyPaths[id]
@@ -89,31 +89,28 @@ func (p *Store) ReadBody(id string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown id %q", id)
 	}
-	if path == "" {
-		return "", nil
-	}
-	raw, err := os.ReadFile(path) //nolint:gosec // the path the load itself read
+	body, err := readBodyFile(path)
 	if err != nil {
 		return "", fmt.Errorf("reading %s's record: %w", id, err)
 	}
-	return string(raw), nil
+	return body, nil
 }
 
 // Sync is furrow's thin git wrapper: commit the board, pull --rebase, push
 // (board.Provider), with every body this process wrote and no sync has
-// committed since named by -b (Store.dirty). A bare `furrow sync` leaves a
+// committed since named by --include-body (Store.dirty). A bare `furrow sync` leaves a
 // MODIFIED body for its author — a shared checkout never commits a
 // co-located operator's WIP — and furrow's journal of the bodies it wrote
 // itself does not carry `edit --body` (t-sbcn, filed against furrow), so
-// PersistBody's writes would sit in the checkout unpublished; -b is the
-// sanctioned "commit mine" flag, and on a body already clean it is a no-op
-// (measured on dev 0f7559d). The set is per process: a body written in a
+// PersistBody's writes would sit in the checkout unpublished; --include-body
+// is the sanctioned "commit mine" flag, and on a body already clean it is a
+// no-op (measured on dev 0f7559d). The set is per process: a body written in a
 // session that never synced is a modified body the next session cannot
 // tell from a hand edit, and is reported pending like one. The reply is
 // `sync --json`'s progress; the ids it reports committed leave the set
 // unless a write landed while furrow ran (forgetCommitted — a write inside
 // furrow's own add→commit window is in the commit and stays named anyway,
-// which costs a no-op -b per sync, never a body). Network-bound,
+// which costs a no-op --include-body per sync, never a body). Network-bound,
 // so it gets its own generous deadline; the caller reloads afterwards to
 // pick up whatever the pull brought in. On a non-zero exit the progress
 // furrow still prints is not read (execute drops stdout with the error
@@ -169,8 +166,8 @@ func (p *Store) forgetCommitted(named map[string]uint64, committed []string) {
 	}
 }
 
-// syncArgs is `sync --json` with every named body as -b, sorted so the argv
-// is stable.
+// syncArgs is `sync --json` with every named body as --include-body, sorted
+// so the argv is stable.
 func syncArgs(named map[string]uint64) []string {
 	ids := make([]string, 0, len(named))
 	for id := range named {
@@ -179,7 +176,7 @@ func syncArgs(named map[string]uint64) []string {
 	sort.Strings(ids)
 	args := []string{"sync", "--json"}
 	for _, id := range ids {
-		args = append(args, "-b", id)
+		args = append(args, "--include-body", id)
 	}
 	return args
 }
@@ -229,13 +226,12 @@ func zoneOf(name string) *time.Location {
 }
 
 // taskJSON is one `furrow ls --json` row. Timestamps are RFC3339 or null.
-// Body is a STORE-RELATIVE PATH ("bodies/<id>.md"), never content — furrow
-// ships the pointer and the file is ours to read (the same contract `edit`
-// serves interactively).
+// The row names no body file: the prose is bodies/<id>.md in the store, a
+// path the id decides (bodyPath).
 type taskJSON struct {
 	ID        string   `json:"id"`
 	Title     string   `json:"title"`
-	Status    string   `json:"status"`
+	Lane      string   `json:"lane"`
 	Priority  int      `json:"priority"`
 	Value     int      `json:"value"`
 	Effort    int      `json:"effort"`
@@ -244,40 +240,40 @@ type taskJSON struct {
 	Deps      []string `json:"deps"`
 	Refs      []string `json:"refs"`
 	Epic      string   `json:"epic"`
-	Body      string   `json:"body"`
 	Checklist []struct {
 		Text string `json:"text"`
 		Done bool   `json:"done"`
 	} `json:"checklist"`
-	Created  *time.Time `json:"created"`
-	Updated  *time.Time `json:"updated"`
-	Closed   *time.Time `json:"closed"`
-	Reviewed *time.Time `json:"reviewed"`
-	Due      *time.Time `json:"due"`
+	Created *time.Time `json:"created"`
+	Updated *time.Time `json:"updated"`
+	Closed  *time.Time `json:"closed"`
+	Due     *time.Time `json:"due"`
 	// Both omitted (not null) on a task that does not repeat — furrow's
 	// omitempty — so the zero values are the "no rule" reading.
 	Repeat       string     `json:"repeat"`
 	RepeatAnchor *time.Time `json:"repeat_anchor"`
 }
 
-// repeatJSON is the `repeat` key a close's envelope carries when the task
-// carried a rule: `done --json` and `set -s <done> --json` put the same shape
-// on the per-id envelope (measured on furrow dev 2026-09-24 and on v6.0.0's
-// help text). created/due are null when the series ended.
-type repeatJSON struct {
-	Created   *string    `json:"created"`
-	Due       *time.Time `json:"due"`
-	Skipped   int        `json:"skipped"`
-	Completed bool       `json:"completed"`
+// repeatReportJSON is the `repeat_report` key a close's envelope carries when
+// the task carried a rule: `done --json` and `set --lane <done> --json` put
+// the same shape on the per-id envelope (furrow v11, `furrow done --help`).
+// occurrence/due are null when the series ended; settled is null unless a
+// bare-date series settled a later day than the due's.
+type repeatReportJSON struct {
+	Occurrence *string    `json:"occurrence"`
+	Due        *time.Time `json:"due"`
+	Lapsed     int        `json:"lapsed"`
+	Completed  bool       `json:"completed"`
+	Settled    *time.Time `json:"settled"`
 }
 
-func (r *repeatJSON) toReport() *board.RepeatReport {
+func (r *repeatReportJSON) toReport() *board.RepeatReport {
 	if r == nil {
 		return nil
 	}
-	rep := &board.RepeatReport{Skipped: r.Skipped, Completed: r.Completed, Due: fromPtr(r.Due)}
-	if r.Created != nil {
-		rep.Created = *r.Created
+	rep := &board.RepeatReport{Skipped: r.Lapsed, Completed: r.Completed, Due: fromPtr(r.Due), Settled: fromPtr(r.Settled)}
+	if r.Occurrence != nil {
+		rep.Created = *r.Occurrence
 	}
 	return rep
 }
@@ -299,29 +295,23 @@ type epicJSON struct {
 	Labels   []string          `json:"labels"`
 	Repos    []string          `json:"repos"`
 	Meta     map[string]string `json:"meta"`
-	// closed is null on an open box and an RFC3339 stamp on a closed one; it
+	// closed is null on an open epic and an RFC3339 stamp on a closed one; it
 	// is on the wire whether or not --all is passed, so it needs no scope of
 	// its own.
-	Closed *time.Time `json:"closed"`
-	// updated is on every row; reviewed is OMITTED on a box never reviewed
-	// (furrow's omitempty on the epic — a task row prints an explicit null
-	// instead; measured on v6.0.0 and dev, 2026-09-27), and fromPtr reads
-	// both as the zero time.
-	Updated  *time.Time `json:"updated"`
-	Reviewed *time.Time `json:"reviewed"`
-	// body is the STORE-RELATIVE PATH of the box's prose ("bodies/<e-id>.md"),
-	// never content — the task row's contract, in the same directory; every
-	// box has the file (measured on the real board's 200 boxes and on a
-	// freshly added one, 2026-09-27), so a miss is the loud error a task's is.
-	Body string   `json:"body"`
+	Closed  *time.Time `json:"closed"`
+	Updated *time.Time `json:"updated"`
+	// The row names no body file: the epic's prose is bodies/<e-id>.md, in
+	// the directory a task's is in (bodyPath).
 	Deps []string `json:"deps"`
 	// open_deps is furrow-derived, like progress and stuck: the deps still
 	// waiting, with deps on closed epics already resolved away (omitted
 	// entirely when none remain). ridge never recomputes it.
 	OpenDeps []string `json:"open_deps"`
+	// progress.finished is the members in the done lane (furrow v11's key;
+	// EpicInfo.Done holds it).
 	Progress struct {
-		Done  int `json:"done"`
-		Total int `json:"total"`
+		Finished int `json:"finished"`
+		Total    int `json:"total"`
 	} `json:"progress"`
 	Stuck bool `json:"stuck"`
 	// waiting is furrow-derived like stuck (furrow #321, in the v6.0.0 pin):
@@ -342,8 +332,8 @@ func (e epicJSON) toEpicInfo() board.EpicInfo {
 		Active: e.Active, Standing: e.Standing, Pinned: e.Pinned,
 		Labels: e.Labels, Repos: e.Repos, Meta: e.Meta,
 		Closed:  fromPtr(e.Closed),
-		Updated: fromPtr(e.Updated), Reviewed: fromPtr(e.Reviewed),
-		Done: e.Progress.Done, Total: e.Progress.Total,
+		Updated: fromPtr(e.Updated),
+		Done:    e.Progress.Finished, Total: e.Progress.Total,
 		Stuck: e.Stuck, Deps: e.Deps, OpenDeps: e.OpenDeps,
 	}
 	if e.Waiting != nil {
@@ -356,13 +346,13 @@ func (e epicJSON) toEpicInfo() board.EpicInfo {
 // parity, display-only. furrow itself has no WIP concept, so this lives here.
 var wipDefaults = map[string]int{"ready": 2, "in-progress": 1}
 
-// load runs the three reads concurrently — lane vocabulary, every task
-// (the empty -r lifts the repo scope: drafts are in, and Board.OpenMembers
-// counts the same board-wide population furrow's open_members reads), every
-// epic OPEN OR CLOSED (that
-// needs --all, and it is why board.Board carries two epic populations rather
-// than one) — and assembles a
-// Board. Measured on the real 914-task store: 63-77ms wall warm, 181ms cold,
+// load runs the three reads concurrently — lane vocabulary, every task OPEN
+// OR CLOSED (--all-repos lifts the repo scope: drafts are in, and
+// Board.OpenMembers counts the same board-wide population furrow's
+// open_members reads; --all adds the closed tasks a bare `ls` hides since
+// furrow v11, or the done lane would read empty), every epic open or closed
+// (--all again, and it is why board.Board carries two epic populations rather
+// than one) — and assembles a Board. Measured on the real 914-task store: 63-77ms wall warm, 181ms cold,
 // bodies included.
 func (p *Store) load() (*board.Board, map[string]string, error) {
 	var (
@@ -383,7 +373,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		out, err := p.c.run("ls", "ls", "-r", "", "--json")
+		out, err := p.c.run("ls", "ls", "--all-repos", "--all", "--json")
 		if err == nil {
 			err = json.Unmarshal(out, &rows)
 		}
@@ -391,7 +381,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		out, err := p.c.run("epic-ls", "epic", "ls", "-r", "", "--all", "--json")
+		out, err := p.c.run("epic-ls", "epic", "ls", "--all-repos", "--all", "--json")
 		if err == nil {
 			err = json.Unmarshal(out, &boxes)
 		}
@@ -411,7 +401,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 		t := &board.Task{
 			ID:           r.ID,
 			Title:        r.Title,
-			Status:       r.Status,
+			Status:       r.Lane,
 			Priority:     r.Priority,
 			Value:        r.Value,
 			Effort:       r.Effort,
@@ -423,7 +413,6 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 			Created:      fromPtr(r.Created),
 			Updated:      fromPtr(r.Updated),
 			Closed:       fromPtr(r.Closed),
-			Reviewed:     fromPtr(r.Reviewed),
 			Due:          fromPtr(r.Due),
 			Repeat:       r.Repeat,
 			RepeatAnchor: fromPtr(r.RepeatAnchor),
@@ -452,39 +441,52 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 	return board.NewStoreBoard(lanes, tasks, epics, cfg.Writable, cfg.SchemaState), paths, nil
 }
 
-// readBodies loads every task's prose eagerly. furrow's JSON carries only the
-// store-relative body path, and the peek/editor want content without a
-// per-open stall — measured on the real 906-task store this is a handful of
-// milliseconds, folded into the load that already runs off the UI thread.
-// A missing file is a loud error, not an empty peek: furrow's own reads never
-// narrow silently, and neither should ours. paths records each id's file
-// for ReadBody.
+// bodyPath is the file holding id's prose: bodies/<id>.md in the store
+// `board --json` names, for a task and an epic alike. furrow v11 dropped the
+// path from every row because the id decides it (furrow #619).
+func bodyPath(store, id string) string {
+	return filepath.Join(store, "bodies", id+".md")
+}
+
+// readBodyFile is furrow's own body read (fsstore LoadBody): a missing file
+// is an empty body, any other failure is an error.
+func readBodyFile(path string) (string, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // bodies/<id>.md under the store furrow named
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// readBodies loads every task's prose eagerly. The peek/editor want content
+// without a per-open stall — measured on the real 906-task store this is a
+// handful of milliseconds, folded into the load that already runs off the UI
+// thread. A file that exists and cannot be read is a loud error, not an empty
+// peek; a missing one reads empty, as furrow reads it. paths records each
+// id's file for ReadBody.
 func readBodies(store string, rows []taskJSON, tasks []*board.Task, paths map[string]string) error {
 	jobs := make([]bodyJob, 0, len(rows))
 	for i, r := range rows {
-		paths[r.ID] = ""
-		if r.Body != "" {
-			path := filepath.Join(store, r.Body)
-			paths[r.ID] = path
-			jobs = append(jobs, bodyJob{path: path, dst: &tasks[i].Body})
-		}
+		path := bodyPath(store, r.ID)
+		paths[r.ID] = path
+		jobs = append(jobs, bodyJob{path: path, dst: &tasks[i].Body})
 	}
 	return readBodyFiles(jobs, "a task body")
 }
 
-// readEpicBodies is readBodies for the boxes: the same pointer in the same
-// directory ("the two share the bodies/ directory"), read the same way.
+// readEpicBodies is readBodies for the epics: the same directory, read the
+// same way.
 func readEpicBodies(store string, boxes []epicJSON, epics []board.EpicInfo, paths map[string]string) error {
 	jobs := make([]bodyJob, 0, len(boxes))
 	for i, e := range boxes {
-		paths[e.ID] = ""
-		if e.Body != "" {
-			path := filepath.Join(store, e.Body)
-			paths[e.ID] = path
-			jobs = append(jobs, bodyJob{path: path, dst: &epics[i].Body})
-		}
+		path := bodyPath(store, e.ID)
+		paths[e.ID] = path
+		jobs = append(jobs, bodyJob{path: path, dst: &epics[i].Body})
 	}
-	return readBodyFiles(jobs, "a box body")
+	return readBodyFiles(jobs, "an epic body")
 }
 
 // bodyJob is one prose file and the field it lands in.
@@ -502,7 +504,7 @@ func readBodyFiles(jobs []bodyJob, what string) error {
 		go func() {
 			defer wg.Done()
 			for j := range queue {
-				raw, err := os.ReadFile(j.path)
+				body, err := readBodyFile(j.path)
 				if err != nil {
 					select {
 					case errCh <- err:
@@ -510,7 +512,7 @@ func readBodyFiles(jobs []bodyJob, what string) error {
 					}
 					continue
 				}
-				*j.dst = string(raw)
+				*j.dst = body
 			}
 		}()
 	}
@@ -567,13 +569,13 @@ func fromPtr(t *time.Time) time.Time {
 // setEnvelope is one element of `furrow set --json`'s per-id envelope array,
 // and `done --json`'s too — the two closes ridge issues answer with the same
 // {before, after, changed, …} shape. Only the respace report and the series
-// report matter here. Each renumbered entry is {id, from, to} — the neighbour
-// and its old/new priority.
+// report matter here. Each renumbered entry is {id, from_priority,
+// to_priority} — the neighbour and its old/new priority.
 type setEnvelope struct {
 	Renumbered []struct {
 		ID string `json:"id"`
 	} `json:"renumbered"`
-	Repeat *repeatJSON `json:"repeat"`
+	RepeatReport *repeatReportJSON `json:"repeat_report"`
 }
 
 // decodeSetEnvelopes reads one write's envelope array.
@@ -590,8 +592,8 @@ func decodeSetEnvelopes(what string, out []byte) ([]setEnvelope, error) {
 // would be a contract change, not data.
 func seriesOf(envs []setEnvelope) *board.RepeatReport {
 	for _, e := range envs {
-		if e.Repeat != nil {
-			return e.Repeat.toReport()
+		if e.RepeatReport != nil {
+			return e.RepeatReport.toReport()
 		}
 	}
 	return nil
@@ -600,7 +602,7 @@ func seriesOf(envs []setEnvelope) *board.RepeatReport {
 // PersistMove records an already-applied placement via `furrow set`
 // (board.Provider).
 func (p *Store) PersistMove(id, lane, beforeID, afterID string) (board.MoveReport, error) {
-	args := []string{"set", id, "-s", lane}
+	args := []string{"set", id, "--lane", lane}
 	switch {
 	case beforeID != "":
 		args = append(args, "--before", beforeID)
@@ -674,9 +676,11 @@ var _ board.Provider = (*Store)(nil)
 
 // Query evaluates q via `furrow ls -q` (board.Provider). The whole grammar
 // lives furrow-side; ridge passes the string through untouched, so the filter
-// bar and `furrow ls` can never disagree about what a query means.
+// bar and `furrow ls` can never disagree about what a query means. The scope
+// is load's (--all-repos --all): a query matches the closed tasks the board
+// shows too.
 func (p *Store) Query(q string) ([]string, error) {
-	out, err := p.c.run("ls-q", "ls", "-r", "", "-q", q, "--json")
+	out, err := p.c.run("ls-q", "ls", "--all-repos", "--all", "-q", q, "--json")
 	if err != nil {
 		return nil, err
 	}
@@ -694,8 +698,9 @@ func (p *Store) Query(q string) ([]string, error) {
 }
 
 // PersistFields records an already-applied metadata edit (board.Provider).
-// The set-shaped fields compose into ONE `furrow set` write; Title, repo and
-// ref edits are their own commands, so a mixed patch costs up to four writes.
+// Every field composes into ONE `furrow set` write: since furrow v11 the
+// title, repos and refs are `set` flags too (`retitle`, `repo` and `ref` are
+// gone).
 func (p *Store) PersistFields(id string, patch board.FieldPatch) error {
 	args := []string{"set", id}
 	switch {
@@ -718,7 +723,12 @@ func (p *Store) PersistFields(id string, patch board.FieldPatch) error {
 	for _, l := range patch.RmLabels {
 		args = append(args, "--rm-label", l)
 	}
-	if patch.Epic != nil {
+	switch {
+	case patch.Epic == nil:
+	case *patch.Epic == "":
+		// An empty value is exit 2 in v11, never a clear.
+		args = append(args, "--clear-epic")
+	default:
 		args = append(args, "-e", *patch.Epic)
 	}
 	switch {
@@ -735,47 +745,32 @@ func (p *Store) PersistFields(id string, patch board.FieldPatch) error {
 	default:
 		args = append(args, "--repeat", *patch.Repeat)
 	}
-	if len(args) > 2 {
-		if _, err := p.c.run("set-fields", args...); err != nil {
-			return err
-		}
-	}
 	if patch.Title != nil {
-		// `--` before the title: it is user free text, and furrow's parser
-		// reads a leading `-` as a shorthand flag. Without it a retitle to
-		// "-foo" exits 2 AFTER the board optimistically showed the rename,
-		// so the user watched it land and then get yanked by the rollback.
-		if _, err := p.c.run("retitle", "retitle", id, "--", *patch.Title); err != nil {
-			return err
-		}
+		// One token, `--title=<title>`: the title is user free text, and in
+		// the `=` form a leading `-` can never be read as a flag (a retitle
+		// to "-foo" refused AFTER the board optimistically showed the
+		// rename would be yanked by the rollback).
+		args = append(args, "--title="+*patch.Title)
 	}
-	if len(patch.AddRepos) > 0 || len(patch.RmRepos) > 0 {
-		args := []string{"repo", id}
-		for _, r := range patch.AddRepos {
-			args = append(args, "--add", r)
-		}
-		for _, r := range patch.RmRepos {
-			args = append(args, "--rm", r)
-		}
-		if _, err := p.c.run("repo", args...); err != nil {
-			return err
-		}
+	for _, r := range patch.AddRepos {
+		args = append(args, "--add-repo", r)
 	}
-	if len(patch.AddRefs) > 0 || len(patch.RmRefs) > 0 {
-		// No `--` guard needed: a ref rides as a flag VALUE (`--add <ref>`),
-		// never as a positional, so a leading dash cannot be read as a flag.
-		args := []string{"ref", id}
-		for _, r := range patch.AddRefs {
-			args = append(args, "--add", r)
-		}
-		for _, r := range patch.RmRefs {
-			args = append(args, "--rm", r)
-		}
-		if _, err := p.c.run("ref", args...); err != nil {
-			return err
-		}
+	for _, r := range patch.RmRepos {
+		args = append(args, "--rm-repo", r)
 	}
-	return nil
+	// A ref rides as a flag VALUE, never as a positional, so a leading dash
+	// cannot be read as a flag.
+	for _, r := range patch.AddRefs {
+		args = append(args, "--add-ref", r)
+	}
+	for _, r := range patch.RmRefs {
+		args = append(args, "--rm-ref", r)
+	}
+	if len(args) == 2 {
+		return nil
+	}
+	_, err := p.c.run("set-fields", args...)
+	return err
 }
 
 // PersistNote records an already-applied note append via `furrow note`
@@ -790,30 +785,22 @@ func (p *Store) PersistNote(id, text string) error {
 	return err
 }
 
-// PersistReview records an already-applied review stamp via `furrow review
-// <id>` (board.Provider). No --json: the mutation envelope names the one field
-// that changed, and the model already applied it.
-func (p *Store) PersistReview(id string) error {
-	_, err := p.c.run("review", "review", id)
-	return err
-}
-
 // revisitRow is one `furrow revisit --json` row, narrowed to what the model
-// keeps: the id and furrow's reasons. The rest of the row is the ls shape,
-// which the Board() snapshot already holds.
+// keeps: the id and furrow's signals (kebab-case codes since v11). The rest
+// of the row is the ls shape, which the Board() snapshot already holds.
 type revisitRow struct {
 	ID      string `json:"id"`
-	Revisit []struct {
+	Signals []struct {
 		Code   string `json:"code"`
 		Detail string `json:"detail"`
-	} `json:"revisit"`
+	} `json:"signals"`
 }
 
 // Revisit evaluates `furrow revisit -q` over the whole board (board.Provider).
-// The empty -r is load's: drafts surface regardless, and a repo-scoped read
+// --all-repos is load's: drafts surface regardless, and a repo-scoped read
 // would hide the flagged tasks of every other repo the board carries.
 func (p *Store) Revisit(q string) ([]board.Revisit, error) {
-	args := []string{"revisit", "-r", "", "--json"}
+	args := []string{"revisit", "--all-repos", "--json"}
 	if q != "" {
 		args = append(args, "-q", q)
 	}
@@ -828,7 +815,7 @@ func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 	res := make([]board.Revisit, 0, len(rows))
 	for _, r := range rows {
 		rv := board.Revisit{ID: r.ID}
-		for _, x := range r.Revisit {
+		for _, x := range r.Signals {
 			rv.Reasons = append(rv.Reasons, board.RevisitReason{Code: x.Code, Detail: x.Detail})
 		}
 		res = append(res, rv)
@@ -857,17 +844,17 @@ func (p *Store) PersistCheckReword(id string, i int, text string) error {
 	return err
 }
 
-// PersistDepAdd records an already-applied dependency via `furrow dep`
-// (board.Provider).
+// PersistDepAdd records an already-applied dependency via `furrow set
+// --add-dep` (board.Provider).
 func (p *Store) PersistDepAdd(id, dep string) error {
-	_, err := p.c.run("dep", "dep", id, dep)
+	_, err := p.c.run("dep", "set", id, "--add-dep="+dep)
 	return err
 }
 
-// PersistDepRm records an already-applied dependency removal via `furrow dep
-// --rm` (board.Provider).
+// PersistDepRm records an already-applied dependency removal via `furrow set
+// --rm-dep` (board.Provider).
 func (p *Store) PersistDepRm(id, dep string) error {
-	_, err := p.c.run("dep-rm", "dep", id, dep, "--rm")
+	_, err := p.c.run("dep-rm", "set", id, "--rm-dep="+dep)
 	return err
 }
 
@@ -876,7 +863,8 @@ func (p *Store) PersistDepRm(id, dep string) error {
 // these compose argv, run one furrow command and report its verdict. Every
 // argv fact below was measured against the release
 // .github/workflows/build.yml pins for the contract job — v4.0.0 originally,
-// re-measured on v5.0.0 and v5.1.0 as the pin moved. Measure against the PIN, never
+// re-measured on v5.0.0 and v5.1.0 as the pin moved, and on a build of
+// furrow's `v11` branch (ee510e4) for the v11.0.0 pin. Measure against the PIN, never
 // `which furrow`: the two overtake each other in BOTH directions (`epic
 // reopen` landed in furrow on 2026-08-11, two days after v4.0.0 shipped and
 // sixteen before v5.0.0 carried it; and on the day v5.0.0 shipped the
@@ -903,7 +891,7 @@ type epicEnvelope struct {
 type epicOpenMemberJSON struct {
 	ID     string `json:"id"`
 	Title  string `json:"title"`
-	Status string `json:"status"`
+	Lane   string `json:"lane"`
 	Repeat string `json:"repeat"`
 }
 
@@ -920,7 +908,7 @@ func (env epicEnvelope) leftOpen() []board.EpicOpenMember {
 	}
 	out := make([]board.EpicOpenMember, len(env.OpenMembers))
 	for i, m := range env.OpenMembers {
-		out[i] = board.EpicOpenMember{ID: m.ID, Title: m.Title, Status: m.Status, Repeat: m.Repeat}
+		out[i] = board.EpicOpenMember{ID: m.ID, Title: m.Title, Status: m.Lane, Repeat: m.Repeat}
 	}
 	return out
 }
@@ -938,7 +926,7 @@ func (p *Store) EpicAdd(title string, o board.EpicAddOptions) (string, error) {
 	for _, r := range o.Repos {
 		args = append(args, "-r", r)
 	}
-	// `--` before the title, for the same reason `add` and `retitle` need it:
+	// `--` before the title, for the same reason `add` needs it:
 	// a leading dash is read as a shorthand flag and refused (measured on
 	// v4.0.0: exit 2, kind validation).
 	args = append(args, "--", title)
@@ -958,8 +946,13 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 	if patch.Title != nil {
 		args = append(args, "--title", *patch.Title)
 	}
-	if patch.Goal != nil {
-		args = append(args, "--goal", *patch.Goal) // "" clears
+	switch {
+	case patch.Goal == nil:
+	case *patch.Goal == "":
+		// An empty value is exit 2 in v11, never a clear.
+		args = append(args, "--clear-goal")
+	default:
+		args = append(args, "--goal", *patch.Goal)
 	}
 	for _, l := range patch.AddLabels {
 		args = append(args, "--add-label", l)
@@ -994,11 +987,12 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 }
 
 // EpicActivate opens the box for work via `furrow epic activate`
-// (board.Provider).
+// (board.Provider). The reason rides as `--note=<text>`, one token, so a
+// leading dash stays text.
 func (p *Store) EpicActivate(id, reason string) error {
 	args := []string{"epic", "activate", id}
 	if reason != "" {
-		args = append(args, "--reason", reason)
+		args = append(args, "--note="+reason)
 	}
 	_, err := p.c.run("epic-activate", args...)
 	return err
@@ -1052,23 +1046,21 @@ func (p *Store) epicVacate(op, verb, id string) (epicEnvelope, error) {
 	return env, nil
 }
 
-// EpicDepAdd makes id wait on dep via `furrow epic dep` (board.Provider).
+// EpicDepAdd makes id wait on dep via `furrow epic set --add-dep`
+// (board.Provider).
 //
 // The dep ref is user free text — furrow resolves an id, a unique prefix or a
-// unique title substring — so it goes behind `--`, like every other positional
-// this adapter passes. Without it a ref beginning with a dash is parsed as a
-// flag: measured on v4.0.0, `epic dep <id> --rm` is "requires at least 2 arg(s)"
-// rather than a refusal naming the ref. The guard goes AFTER the flags, never
-// before: everything past `--` is positional, so `epic dep <id> -- <dep> --json`
-// hands furrow "--json" as a second dep ref.
+// unique title substring — so it rides as one `--add-dep=<ref>` token: in the
+// `=` form a ref beginning with a dash is the flag's value, never a flag of
+// its own.
 func (p *Store) EpicDepAdd(id, dep string) error {
-	_, err := p.c.run("epic-dep", "epic", "dep", id, "--", dep)
+	_, err := p.c.run("epic-dep", "epic", "set", id, "--add-dep="+dep)
 	return err
 }
 
-// EpicDepRm removes the edge via `furrow epic dep --rm` (board.Provider).
+// EpicDepRm removes the edge via `furrow epic set --rm-dep` (board.Provider).
 func (p *Store) EpicDepRm(id, dep string) error {
-	_, err := p.c.run("epic-dep-rm", "epic", "dep", id, "--rm", "--", dep)
+	_, err := p.c.run("epic-dep-rm", "epic", "set", id, "--rm-dep="+dep)
 	return err
 }
 
@@ -1089,7 +1081,7 @@ type addRow struct {
 }
 
 // Add creates a task via `furrow add` (board.Provider), mapping the
-// inherited context onto -s/-l/-e/-r and the inline-token details onto
+// inherited context onto --lane/-l/-e/-r and the inline-token details onto
 // --value/--effort/--due/--dep/--check/--ref.
 func (p *Store) Add(title string, o board.AddOptions) (string, error) {
 	if err := o.Validate(); err != nil {
@@ -1097,7 +1089,7 @@ func (p *Store) Add(title string, o board.AddOptions) (string, error) {
 	}
 	args := []string{"add", "--json"}
 	if o.Lane != "" {
-		args = append(args, "-s", o.Lane)
+		args = append(args, "--lane", o.Lane)
 	}
 	if o.Label != "" {
 		args = append(args, "-l", o.Label)

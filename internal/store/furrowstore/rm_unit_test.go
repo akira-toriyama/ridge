@@ -42,15 +42,12 @@ func cannedFurrow(t *testing.T, stdout string) *Store {
 	return &Store{c: &furrowClient{bin: bin, dir: dir, timeout: 5 * time.Second}}
 }
 
-// The asset transfer's spelling (furrow #345, measured on dev 2026-09-27:
-// `assets: {deleted: [names], kept: [{name, held_by: [ids]}]}`), pinned by
-// a canned reply because CI's v6.0.0 cannot emit the key at all, and every
-// other key of the report beside it.
+// The whole report, pinned by a canned reply: a v11 `rm --force --json`
+// (furrow `v11` ee510e4, ids renamed, task rows narrowed to the keys read)
+// with a kept asset added by hand — the shape of furrow #345's
+// `kept: [{name, held_by: [ids]}]`, which the lab did not produce.
 func TestRmReplyDecodesTheWholeReportAssetsIncluded(t *testing.T) {
-	p := cannedFurrow(t, `{"dry_run":true,"force":true,
-"tasks":[{"id":"t-a","title":"取り下げる","status":"backlog","priority":10,"repeat":"FREQ=WEEKLY","due":"2027-03-31T14:59:59Z"}],
-"references":{"deps":[{"from":"t-b","to":"t-a"}],"links":[{"body":"t-c","to":"t-a"}],"members":[],"epic_deps":[]},
-"assets":{"copied":[],"deleted":["t-a-shot.png"],"kept":[{"name":"t-a-map.png","held_by":["t-d","e-x"]}]}}`)
+	p := cannedFurrow(t, `{"assets":{"copied":[],"deleted":["t-a-shot.png"],"kept":[{"name":"t-a-map.png","held_by":["t-d","e-x"]}]},"dry_run":true,"force":true,"references":{"deps":[{"from":"t-b","to":"t-a"}],"links":[{"from":"t-c","to":"t-a"}],"members":[],"epic_deps":[],"followers":[],"successors":[]},"tasks":[{"id":"t-a","title":"取り下げる","lane":"inbox","priority":100,"repeat":"FREQ=WEEKLY","due":"2027-03-31T14:59:59Z"}]}`)
 	rep, err := p.Remove([]string{"t-a"}, board.RemoveOptions{Force: true})
 	if err != nil {
 		t.Fatal(err)
@@ -64,13 +61,6 @@ func TestRmReplyDecodesTheWholeReportAssetsIncluded(t *testing.T) {
 	if !slices.Equal(rep.Assets.Deleted, []string{"t-a-shot.png"}) || len(rep.Assets.Kept) != 1 ||
 		rep.Assets.Kept[0].Name != "t-a-map.png" || !slices.Equal(rep.Assets.Kept[0].HeldBy, []string{"t-d", "e-x"}) {
 		t.Errorf("assets = %+v", rep.Assets)
-	}
-	// And the pinned release's shape — no assets key at all — is the empty
-	// transfer, not an error.
-	p = cannedFurrow(t, `{"dry_run":true,"force":true,"tasks":[{"id":"t-a","title":"x"}],"references":{"deps":[],"links":[],"members":[],"epic_deps":[]}}`)
-	rep, err = p.Remove([]string{"t-a"}, board.RemoveOptions{Force: true})
-	if err != nil || len(rep.Assets.Deleted)+len(rep.Assets.Kept) != 0 {
-		t.Errorf("v6.0.0's report (no assets key) = %+v, %v", rep, err)
 	}
 }
 
@@ -98,17 +88,18 @@ func TestRmReplyIsHeldToTheCall(t *testing.T) {
 			t.Errorf("%s: err = %v, want one saying %q", tc.name, err, tc.want)
 		}
 	}
-	p := cannedFurrow(t, `{"dry_run":true,"force":true,"epic":{"id":"e-other","title":"x"},"references":{}}`)
+	p := cannedFurrow(t, `{"dry_run":true,"force":true,"epics":[{"id":"e-other","title":"x"}],"references":{}}`)
 	if _, err := p.EpicRemove("e-x", board.RemoveOptions{Force: true}); err == nil || !strings.Contains(err.Error(), "does not name e-x") {
 		t.Errorf("a box report naming another box: err = %v", err)
 	}
 }
 
-// The box's active flag rides the report (measured on dev 2026-09-27:
-// `epic.active: true` on the withdrawal of the active box), and the gate's
-// slot warning reads it from there.
+// The box's active flag rides the report (`epics[0].active: true` on the
+// withdrawal of the active box — a v11 `epic rm --force --json`, furrow `v11`
+// ee510e4, ids renamed, the epic row narrowed to the keys read), and the
+// gate's slot warning reads it from there.
 func TestEpicRmReplyCarriesTheActiveFlag(t *testing.T) {
-	p := cannedFurrow(t, `{"dry_run":true,"force":true,"epic":{"id":"e-x","title":"箱","active":true},"references":{"deps":[],"links":[],"members":[],"epic_deps":[]}}`)
+	p := cannedFurrow(t, `{"assets":{"copied":[],"deleted":[],"kept":[]},"dry_run":true,"epics":[{"id":"e-x","title":"箱","active":true}],"force":true,"references":{"deps":[],"links":[],"members":[{"task":"t-a","epic":"e-x"}],"epic_deps":[],"followers":[],"successors":[]}}`)
 	rep, err := p.EpicRemove("e-x", board.RemoveOptions{Force: true})
 	if err != nil || rep.Epic == nil || !rep.Epic.Active || rep.Epic.Title != "箱" {
 		t.Errorf("report = %+v, %v — want the active box as furrow reported it", rep, err)

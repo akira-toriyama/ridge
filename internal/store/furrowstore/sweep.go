@@ -24,10 +24,12 @@ type archiveJSON struct {
 }
 
 // tidyJSON is `furrow tidy --json`. Each class is absent from the object when
-// empty, so both are pointers-by-omission (nil slices).
+// empty, so both are pointers-by-omission (nil slices). pending (v11 #621;
+// `changed` before) is true only while something is selected and not yet
+// applied.
 type tidyJSON struct {
 	Applied  bool `json:"applied"`
-	Changed  bool `json:"changed"`
+	Pending  bool `json:"pending"`
 	DoneDeps []struct {
 		ID   string   `json:"id"`
 		Deps []string `json:"deps"`
@@ -57,9 +59,9 @@ func (p *Store) SweepPreview() (board.Sweep, error) {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		// The empty -r is load's: the board ridge shows is the whole board,
+		// --all-repos is load's: the board ridge shows is the whole board,
 		// so the sweep it previews is the whole board's. No --yes: dry run.
-		out, err := p.c.run("archive-preview", "archive", "-r", "", "--json")
+		out, err := p.c.run("archive-preview", "archive", "--all-repos", "--json")
 		if err == nil {
 			err = json.Unmarshal(out, &arch)
 		}
@@ -75,7 +77,9 @@ func (p *Store) SweepPreview() (board.Sweep, error) {
 	}()
 	go func() {
 		defer wg.Done()
-		out, err := p.c.run("ls-archived", "ls", "-r", "", "--archived", "--json")
+		// No --all: v11's `ls` hides closed tasks, except under --archived
+		// (`furrow ls --help`).
+		out, err := p.c.run("ls-archived", "ls", "--all-repos", "--archived", "--json")
 		if err == nil {
 			err = json.Unmarshal(out, &rows)
 		}
@@ -177,10 +181,10 @@ func (p *Store) Tidy(class board.TidyClass) error {
 	if err := json.Unmarshal(out, &reply); err != nil {
 		return fmt.Errorf("furrow tidy: undecodable reply: %v", err)
 	}
-	// An EMPTY class answers applied=false, changed=false at exit 0 (measured:
+	// An EMPTY class answers applied=false, pending=false at exit 0 (measured:
 	// `tidy --unknown-keys --yes` on a clean store) — nothing to prune is not a
 	// refusal. Only "there was something and it was not applied" is one.
-	if !reply.Applied && reply.Changed {
+	if reply.Pending {
 		return fmt.Errorf("furrow tidy %s reported applied=false with changes pending", class.Flag())
 	}
 	return nil

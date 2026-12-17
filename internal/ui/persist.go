@@ -522,7 +522,7 @@ func (m *Model) storeFirstInflight() bool {
 // gesture is the respace note commitMove wrote, or "" (persistOp.gesture).
 func (m *Model) persistPlacement(id, lane, gesture string) tea.Cmd {
 	before, after := m.b.Neighbors(id)
-	// A placement into the done lane is a close, and `furrow set -s done`
+	// A placement into the done lane is a close, and `furrow set --lane done`
 	// advances a series exactly as `done` does — so the drag and the keyboard
 	// move announce the successor the way `d` does.
 	note := new(string)
@@ -536,8 +536,8 @@ func (m *Model) persistPlacement(id, lane, gesture string) tea.Cmd {
 }
 
 // repeatLine is the one line a close's series report renders: `furrow
-// done`'s own words (seriesLine in furrow's cli), the due as the
-// board-calendar day every ridge surface spells dates in. The successor's card arrives with the
+// done`'s own words (seriesLine in furrow's cli), the due and the settled day
+// as the board-calendar day every ridge surface spells dates in. The successor's card arrives with the
 // re-read; this line is what names it, and until the re-read the only place
 // the id exists on screen.
 func repeatLine(r *board.RepeatReport) string {
@@ -547,6 +547,9 @@ func repeatLine(r *board.RepeatReport) string {
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)
+	}
+	if !r.Settled.IsZero() {
+		line += " — settled through " + r.Settled.In(board.Zone()).Format("2006-01-02")
 	}
 	return line
 }
@@ -695,7 +698,7 @@ func syncNote(r board.SyncReport) string {
 		parts = append(parts, fmt.Sprintf("published %d: %s", n, firstIDs(r.Committed, shown)))
 	}
 	if n := len(r.Pending); n > 0 {
-		parts = append(parts, fmt.Sprintf("NOT published %d: %s (modified here — furrow sync -b <id> publishes yours)",
+		parts = append(parts, fmt.Sprintf("NOT published %d: %s (modified here — furrow sync --include-body <id> publishes yours)",
 			n, firstIDs(r.Pending, shown)))
 	}
 	if r.Stash > 0 {

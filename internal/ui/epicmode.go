@@ -29,11 +29,11 @@ import (
 // Two consequences the overlay owes the user: it must not let an impatient
 // second keypress queue a duplicate write, and it must say what it is waiting
 // for. The one exception is the record half — the body's `a` (a note) and
-// `e` (the $EDITOR replacement, landing through applyEditorBody) and the
-// review stamp — which is Persist*-shaped: furrow's note, edit and review
-// take a box id as they take a task's, nothing about them is furrow's to
-// decide, so the box shows the change now (AppendEpicNote, SetEpicBody,
-// ReviewEpic) and the queue records it, exactly as a task's does.
+// `e` (the $EDITOR replacement, landing through applyEditorBody) — which is
+// Persist*-shaped: furrow's note and edit take a box id as they take a
+// task's, nothing about them is furrow's to decide, so the box shows the
+// change now (AppendEpicNote, SetEpicBody) and the queue records it, exactly
+// as a task's does.
 //
 // The lifecycle pair `epic done` / `epic reopen` is ONE row, not two, and it
 // reads the box's own state to decide which verb it is. Two rows would put a
@@ -59,10 +59,8 @@ const (
 	epicFieldMeta
 	// body is the box's own record (the goal context, the activation log):
 	// a read stage with `a` to append a paragraph and `e` for $EDITOR —
-	// `furrow note` / `furrow edit` on a box id. reviewed is `furrow review`
-	// on it: a gate, because the stamp is the whole write.
+	// `furrow note` / `furrow edit` on a box id.
 	epicFieldBody
-	epicFieldReviewed
 	// Last two on purpose: their writes are a lifecycle decision and a
 	// withdrawal, so neither sits where the cursor lands or where a mistyped
 	// ↓ reaches (↑ from the top wraps to delete, which opens a preview,
@@ -94,8 +92,6 @@ func epicFieldName(f epicField) string {
 		return "meta"
 	case epicFieldBody:
 		return "body"
-	case epicFieldReviewed:
-		return "reviewed"
 	case epicFieldClosed:
 		return "closed"
 	case epicFieldDelete:
@@ -311,8 +307,6 @@ func (m *Model) noteEpicStage() {
 		}
 	case e.stage == stageInput:
 		m.note("box %s · %s — ⏎ apply · esc back", e.id, epicInputTitleFor(e.inputFor))
-	case e.stage == stageGate && e.field == epicFieldReviewed:
-		m.note("box %s · reviewed — ⏎ stamps furrow's review clock now · esc backs out", e.id)
 	case e.stage == stageGate && e.field == epicFieldDelete:
 		m.noteRmGate(&e.rm)
 	case e.stage == stageGate && e.field == epicFieldClosed:
@@ -437,14 +431,14 @@ func (m *Model) openEpicField(f epicField, box *board.EpicInfo) tea.Cmd {
 			m.noteEpicStage()
 			return nil
 		}
-		// Activating carries furrow's --reason, which is appended to the box's
+		// Activating carries furrow's --note, which is appended to the box's
 		// own body as the activation record: the input IS the confirmation, and
 		// it collects the thing that keeps the switch visible next session.
 		return e.startInput(h, epicInputReason, "", "who asked for this switch · empty omits it")
 	case epicFieldClosed:
 		e.stage = stageGate
 		return m.openCloseGate(e)
-	case epicFieldStanding, epicFieldPinned, epicFieldReviewed:
+	case epicFieldStanding, epicFieldPinned:
 		e.stage = stageGate
 		m.noteEpicStage()
 		return nil
@@ -494,7 +488,7 @@ func (m *Model) onEpicListKey(msg tea.KeyPressMsg, box *board.EpicInfo) tea.Cmd 
 // rest of the stage is a read: ⏎ and x do nothing, esc backs out.
 //
 // `e` is refused while a store-first write of this overlay is in flight or
-// landed unread (refuseWhileWriting): `epic activate --reason` APPENDS to
+// landed unread (refuseWhileWriting): `epic activate --note` APPENDS to
 // this very record furrow-side, so until the re-read the board's Body lacks
 // the activation line, and a $EDITOR round trip started then would hand
 // PersistBody — a whole-record replacement — the record without it (found
@@ -564,8 +558,7 @@ func (m *Model) epicListSelect(box *board.EpicInfo, rows []string) tea.Cmd {
 }
 
 // epicApply is applyCheck's twin for the box writes that are Persist*-shaped
-// — a note, the review stamp — which furrow's note and review take on either
-// entity: the local apply on the box, the re-render, the queued store write.
+// — a note — which furrow's note takes on either entity: the local apply on the box, the re-render, the queued store write.
 // Not epicWrite: nothing here is store-first, the box shows the change now.
 func (m *Model) epicApply(label string, local func() error, persist func() error) tea.Cmd {
 	id := m.epic.id
@@ -715,10 +708,6 @@ func (m *Model) commitEpicConfirm(box *board.EpicInfo) tea.Cmd {
 	case epicFieldPinned:
 		on := !box.Pinned
 		return m.epicPatch("pinned", board.EpicPatch{Pinned: &on})
-	case epicFieldReviewed:
-		prov := m.prov
-		return m.epicApply("review", func() error { return m.b.ReviewEpic(id) },
-			func() error { return prov.PersistReview(id) })
 	case epicFieldClosed:
 		if !box.Closed.IsZero() {
 			return m.epicWrite("epic reopen "+id, func(p board.Provider) error {
@@ -1051,10 +1040,6 @@ func epicBodyCell(box *board.EpicInfo) string {
 	return cell
 }
 
-// epicReviewedCell is the reviewed row's value: furrow's review clock, or
-// ago's own "never".
-func epicReviewedCell(box *board.EpicInfo) string { return ago(box.Reviewed) }
-
 func metaKeyOf(row string) string {
 	k, _, _ := strings.Cut(row, "=")
 	return k
@@ -1193,7 +1178,6 @@ func (m *Model) renderEpicMenu(box *board.EpicInfo, inner int) string {
 		{epicFieldName(epicFieldDeps), depCell},
 		{epicFieldName(epicFieldMeta), metaCell},
 		{epicFieldName(epicFieldBody), epicBodyCell(box)},
-		{epicFieldName(epicFieldReviewed), epicReviewedCell(box)},
 		{epicFieldName(epicFieldClosed), epicClosedCell(box)},
 		{epicFieldName(epicFieldDelete), "furrow epic rm — withdraw the record"},
 	}
@@ -1225,9 +1209,6 @@ func (m *Model) renderEpicConfirm(box *board.EpicInfo, inner int) string {
 	case epicFieldPinned:
 		hdr = "pinned → " + yesNo(!box.Pinned)
 		detail = "A pinned box's actionable tasks lead next/brief regardless of scope."
-	case epicFieldReviewed:
-		hdr = "stamp reviewed"
-		detail = "furrow's review clock, kept apart from updated (a review changes no content); revisit's epic_review_due reads it on a standing box. Reviewed " + epicReviewedCell(box) + "."
 	case epicFieldClosed:
 		if !box.Closed.IsZero() {
 			hdr = "reopen this box"

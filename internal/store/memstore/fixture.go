@@ -68,10 +68,6 @@ func fixtureTasks() []*board.Task {
 			Deps:     []string{"t-ehk7", "t-t38k"},
 			Created:  ts("2026-07-16T08:35:54Z"),
 			Updated:  ts("2026-07-16T15:47:40Z"),
-			// Not from the snapshot either: the one review stamp on the board,
-			// so the peek's "reviewed" stamp and has:reviewed have a frame.
-			// Keep it the only one — the presence test pins exactly it.
-			Reviewed: ts("2026-07-20T09:00:00Z"),
 			// The four Due values in this fixture are NOT from the snapshot
 			// (the real board had none in 2026-07); they exist so the table's
 			// due column and `-demo sort` have dates to show. Each is furrow's
@@ -664,13 +660,15 @@ func fixtureTasks() []*board.Task {
 // (CLOSED — resolvable now that the read is --all, so the surface may say so),
 // and on e-x0k9 (an id no read serves, which keeps furrow's weaker
 // "(satisfied)" reachable beside the new "(closed)"). e-fw2m waits on one open
-// box, and e-9wtv is the stuck epic the warn glyph needs.
+// box, and e-9wtv is the stuck epic the warn glyph needs — PINNED, because
+// furrow reports stuck only on a box `next` reads (active or pinned; furrow
+// 332d064, in v11), and the active slot of its repo is e-fw2m's.
 //
 // e-x0k9 sits in Deps and NOT in OpenDeps because that is what furrow does
 // with it: measured on v5.0.0, a box carrying an open dep, a closed dep and a
 // dangling one reported open_deps = [the open one] alone, and `epic dep --list`
 // printed the three as [open] / [closed] / [?]. The edge cannot be made with
-// the CLI — `epic dep` on an unknown ref is exit 2, kind epic-not-found — so it
+// the CLI — `epic set --add-dep` on an unknown ref is exit 2 — so it
 // was built by removing the target's shard, which is how a hand edit or a merge
 // produces it; `epic-dep-missing` is in furrow's lint vocabulary at severity
 // ERROR. Same deal graph.go strikes staying cycle-safe over a board that has no
@@ -710,11 +708,9 @@ func fixtureEpics() []board.EpicInfo {
 			Deps:     []string{"e-p3dx"},
 			OpenDeps: []string{"e-p3dx"},
 			// The one box with a RECORD — the goal context and the activation
-			// log furrow appends on `epic activate --reason` — and the one
-			// reviewed, so the overlay's body stage and reviewed row have a
-			// fixture site each (the other boxes read `—` / `never`).
-			Updated:  ts("2026-08-09T09:30:00Z"),
-			Reviewed: ts("2026-08-01T00:00:00Z"),
+			// log furrow appends on `epic activate --note` — so the overlay's
+			// body stage has a fixture site (the other boxes read `—`).
+			Updated: ts("2026-08-09T09:30:00Z"),
 			Body: "# 九州キャンプ旅 2026\n\n2026-06 の家族会議で決定。阿蘇→高千穂の 3 泊、雨天代替を先に押さえる。\n\n" +
 				"2026-07-16 09:12 activated — 家族会議の翌週。予約の締切が先に来るので装備より行程を先に。\n\n" +
 				"2026-08-09 追記: 予約 3 件確定。装備は積載図（[[t-9sa6]]）待ち。次の一手は車載レイアウト案の 2 案目から。",
@@ -731,12 +727,13 @@ func fixtureEpics() []board.EpicInfo {
 			Total:    5,
 		},
 		{
-			ID:    "e-9wtv",
-			Title: "夏休み自由研究 — 火起こしと星の観察記録",
-			Repos: []string{"tomo/kyushu-trip"},
-			Done:  0,
-			Total: 2,
-			Stuck: true,
+			ID:     "e-9wtv",
+			Title:  "夏休み自由研究 — 火起こしと星の観察記録",
+			Repos:  []string{"tomo/kyushu-trip"},
+			Pinned: true,
+			Done:   0,
+			Total:  2,
+			Stuck:  true,
 		},
 		{
 			// The overlay's one fully-populated box: every editable row has a
@@ -756,7 +753,7 @@ func fixtureEpics() []board.EpicInfo {
 		{
 			// The WAITING box (furrow #321): no member open and its parked
 			// member's due still ahead, so furrow reports waiting {until,
-			// task} instead of nagging epic_all_done. WaitUntil/WaitTask are
+			// task}, and waiting silences stuck (furrow 332d064). WaitUntil/WaitTask are
 			// hand-written like Done/Total/Stuck, and fixture_test pins them
 			// to the member. Exclusive with stuck by furrow's rule, so this is
 			// the ⧗ marker's only fixture site as e-9wtv is the STUCK one's.

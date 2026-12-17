@@ -5,10 +5,10 @@ import (
 	"testing"
 )
 
-// The three persists a box id rides accept the fixture's boxes and refuse
-// what is neither task nor box; the fixture keeps one box with a record and
-// a review, the body stage's and the reviewed row's only fixture sites.
-func TestPersistBodyNoteAndReviewTakeABoxID(t *testing.T) {
+// The two persists a box id rides accept the fixture's boxes and refuse
+// what is neither task nor box; the fixture keeps one box with a record, the
+// body stage's only fixture site.
+func TestPersistBodyAndNoteTakeABoxID(t *testing.T) {
 	p := New()
 	for _, id := range []string{"e-fw2m", "t-jv3j"} {
 		if err := p.PersistBody(id, "x"); err != nil {
@@ -16,9 +16,6 @@ func TestPersistBodyNoteAndReviewTakeABoxID(t *testing.T) {
 		}
 		if err := p.PersistNote(id, "x"); err != nil {
 			t.Errorf("PersistNote(%s): %v", id, err)
-		}
-		if err := p.PersistReview(id); err != nil {
-			t.Errorf("PersistReview(%s): %v", id, err)
 		}
 	}
 	if err := p.PersistNote("e-nope", "x"); err == nil {
@@ -37,7 +34,7 @@ func TestPersistBodyNoteAndReviewTakeABoxID(t *testing.T) {
 	if with == 0 {
 		t.Error("the fixture must keep one box with a record — the body stage's only fixture site")
 	}
-	if e := b.Epic("e-fw2m"); e == nil || e.Reviewed.IsZero() || e.Updated.IsZero() {
-		t.Errorf("e-fw2m carries the fixture's one box review and an updated stamp: %+v", e)
+	if e := b.Epic("e-fw2m"); e == nil || e.Updated.IsZero() {
+		t.Errorf("e-fw2m carries an updated stamp: %+v", e)
 	}
 }

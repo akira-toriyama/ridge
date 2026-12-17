@@ -85,7 +85,7 @@ func labAdd(t *testing.T, dir, title string, extra ...string) string {
 
 func labLaneOrder(t *testing.T, dir, lane string) []string {
 	t.Helper()
-	out := lab(t, dir, "furrow", "ls", "-r", "", "-s", lane, "--json")
+	out := lab(t, dir, "furrow", "ls", "--all-repos", "--all", "--lane", lane, "--json")
 	var rows []struct {
 		ID string `json:"id"`
 	}
@@ -112,9 +112,13 @@ func TestContractLoadMapsTheStore(t *testing.T) {
 		"--check", "一つ目", "--check", "二つ目", "--due", "2199-01-02")
 	t2 := labAdd(t, dir, "二番目のタスク")
 	lab(t, dir, "furrow", "check", t1, "0")
-	lab(t, dir, "furrow", "dep", t2, t1)
+	lab(t, dir, "furrow", "set", t2, "--add-dep", t1)
 	lab(t, dir, "furrow", "epic", "add", "箱", "-r", "lab/lab", "--goal", "テスト用")
 	lab(t, dir, "furrow", "set", t1, "-e", "箱")
+	// A closed member: v11's bare `ls` hides it (load passes --all), and it
+	// is the one finished member `epic ls`'s progress counts.
+	t3 := labAdd(t, dir, "閉じた一枚", "-e", "箱")
+	lab(t, dir, "furrow", "done", t3)
 
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -157,8 +161,18 @@ func TestContractLoadMapsTheStore(t *testing.T) {
 	if y := b.Task(t2); y == nil || len(y.Deps) != 1 || y.Deps[0] != t1 {
 		t.Errorf("deps did not map: %+v", y)
 	}
-	if x.Body == "" {
-		t.Error("ls --json must carry the body (the peek renders it)")
+	// The row names no body file since furrow v11: the load reads
+	// bodies/<id>.md, which `add` seeds with the title heading.
+	if !strings.Contains(x.Body, "最初のタスク") {
+		t.Errorf("body = %q, want the seeded record (the peek renders it)", x.Body)
+	}
+	if z := b.Task(t3); z == nil || z.Status != "done" || z.Closed.IsZero() {
+		t.Errorf("the closed member must be on the board in the done lane: %+v", z)
+	}
+	// progress.finished (v11; `done` before) is read under its new key: the
+	// old one decodes to 0 and the box reads 0/2 with no error.
+	if e := b.Epic(x.Epic); e == nil || e.Done != 1 || e.Total != 2 {
+		t.Errorf("progress = %+v, want 1/2", e)
 	}
 }
 
@@ -360,7 +374,7 @@ func TestContractQueryPassesThroughAndRefuses(t *testing.T) {
 	p, dir := newLabProvider(t)
 	blocker := labAdd(t, dir, "先にやる方")
 	blocked := labAdd(t, dir, "待つ方")
-	lab(t, dir, "furrow", "dep", blocked, blocker)
+	lab(t, dir, "furrow", "set", blocked, "--add-dep", blocker)
 	free := labAdd(t, dir, "自由な方", "-l", "cli")
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -563,7 +577,7 @@ func TestContractEpicDepsReachTheSnapshot(t *testing.T) {
 	dep := addEpic("先に閉じる箱")
 	closedDep := addEpic("もう閉じた箱")
 	box := addEpic("待つ箱")
-	lab(t, dir, "furrow", "epic", "dep", box, dep, closedDep)
+	lab(t, dir, "furrow", "epic", "set", box, "--add-dep", dep, "--add-dep", closedDep)
 	lab(t, dir, "furrow", "epic", "done", closedDep)
 
 	if err := p.Reload(); err != nil {
@@ -708,38 +722,6 @@ func TestContractRefEditsAndNoteAppend(t *testing.T) {
 	}
 }
 
-// `furrow review <id>` stamps `reviewed` and leaves `updated` alone — the
-// fact Board.Review mirrors. Second-precision stamps again, so the assertion
-// only means something across a real second.
-func TestContractReviewStampsReviewedNotUpdated(t *testing.T) {
-	p, dir := newLabProvider(t)
-	id := labAdd(t, dir, "見直し済みにする")
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	before := *p.Board().Task(id)
-	if !before.Reviewed.IsZero() {
-		t.Fatalf("a fresh task must start unreviewed, got %v", before.Reviewed)
-	}
-	time.Sleep(1100 * time.Millisecond)
-	if err := p.PersistReview(id); err != nil {
-		t.Fatal(err)
-	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	got := p.Board().Task(id)
-	if got.Reviewed.IsZero() || !got.Reviewed.After(before.Updated) {
-		t.Errorf("reviewed = %v, want a stamp after %v", got.Reviewed, before.Updated)
-	}
-	if !got.Updated.Equal(before.Updated) {
-		t.Errorf("updated moved %v -> %v across a review; a review changes no content", before.Updated, got.Updated)
-	}
-	if err := p.PersistReview("t-nope"); err == nil {
-		t.Error("reviewing a missing id was accepted")
-	}
-}
-
 // `furrow revisit --json` rows decode into ids + reasons; -q narrows on
 // furrow's side and a refused query comes back as an error with no rows.
 func TestContractRevisitCarriesFurrowsReasons(t *testing.T) {
@@ -758,15 +740,15 @@ func TestContractRevisitCarriesFurrowsReasons(t *testing.T) {
 	for _, r := range rows {
 		by[r.ID] = r.Reasons
 	}
-	if rs := by[bare]; len(rs) != 2 || rs[0].Code != "value_unset" || rs[1].Code != "effort_unset" ||
+	if rs := by[bare]; len(rs) != 2 || rs[0].Code != "value-unset" || rs[1].Code != "effort-unset" ||
 		rs[0].Detail != "value estimate missing" {
-		t.Errorf("%s reasons = %+v, want value_unset then effort_unset with furrow's detail", bare, rs)
+		t.Errorf("%s reasons = %+v, want value-unset then effort-unset with furrow's detail", bare, rs)
 	}
 	if _, ok := by[sized]; ok {
 		t.Errorf("%s is sized and fresh; it must not surface", sized)
 	}
-	if rs := by[waiter]; len(rs) != 1 || rs[0].Code != "dep_done" || rs[0].Detail != "dep "+blocker+" is done" {
-		t.Errorf("%s reasons = %+v, want one dep_done naming %s", waiter, rs, blocker)
+	if rs := by[waiter]; len(rs) != 1 || rs[0].Code != "dep-done" || rs[0].Detail != "dep "+blocker+" is done" {
+		t.Errorf("%s reasons = %+v, want one dep-done naming %s", waiter, rs, blocker)
 	}
 	if _, ok := by[blocker]; ok {
 		t.Errorf("%s is done; revisit lists open tasks", blocker)
@@ -805,8 +787,8 @@ func TestContractRevisitCarriesFurrowsReasons(t *testing.T) {
 func TestNextLanesExcludeTerminalLanesLikeFurrowDoes(t *testing.T) {
 	p, dir := newLabProvider(t)
 	lab(t, dir, "furrow", "config", "set", "next.lanes", "ready,in-progress,done")
-	id := labAdd(t, dir, "closed while listed as next", "-s", "ready")
-	lab(t, dir, "furrow", "set", id, "-s", "done")
+	id := labAdd(t, dir, "closed while listed as next", "--lane", "ready")
+	lab(t, dir, "furrow", "set", id, "--lane", "done")
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -859,8 +841,9 @@ func TestLanesFromDropsTerminalLanesFromNext(t *testing.T) {
 }
 
 // furrow #331 (board layout v10): a task carries a repeat rule, and closing
-// it — by `done` or by `set -s <done>` — writes the next occurrence in the
-// same write and answers with a `repeat` report. Both roads must surface the
+// it — by `done` or by `set --lane <done>` — writes the next occurrence in
+// the same write and answers with a series report (`repeat_report` since
+// v11). Both roads must surface the
 // successor's id: it exists nowhere else until the re-read.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
@@ -894,6 +877,13 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if !rep.Due.After(x.Due) {
 		t.Errorf("successor due %v is not after the settled %v", rep.Due, x.Due)
 	}
+	// The due is weeks behind the close, so the close jumps the lapsed
+	// cycles and settles the closing day: furrow v11's `lapsed` (`skipped`
+	// before) and `settled`, each read as a value — a key read under an old
+	// name is a zero with no error.
+	if rep.Skipped == 0 || rep.Settled.IsZero() || !rep.Settled.After(x.Due) {
+		t.Errorf("a late close must report its lapsed cycles and the day it settled: %+v", rep)
+	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -904,7 +894,12 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if succ.Repeat != "FREQ=WEEKLY" || !succ.Due.Equal(rep.Due) {
 		t.Errorf("successor carries repeat=%q due=%v, want the rule and the reported due %v", succ.Repeat, succ.Due, rep.Due)
 	}
-	if prev := p.Board().Task(id); prev.Repeat != "" || prev.Status != p.Board().DoneLane() {
+	prev := p.Board().Task(id)
+	if prev == nil {
+		// A load that drops closed tasks (a bare v11 `ls`) lands here.
+		t.Fatalf("the closed occurrence %s is not on the re-read board", id)
+	}
+	if prev.Repeat != "" || prev.Status != p.Board().DoneLane() {
 		t.Errorf("the closed occurrence must lose the rule and sit in done: %q %s", prev.Repeat, prev.Status)
 	}
 
@@ -914,7 +909,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 		t.Fatal(err)
 	}
 	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID || mv.Repeat.Completed {
-		t.Fatalf("set -s done answered no usable series report: %+v", mv.Repeat)
+		t.Fatalf("set --lane done answered no usable series report: %+v", mv.Repeat)
 	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -1050,10 +1045,12 @@ func TestContractBoardCalendarComesFromDueTimezone(t *testing.T) {
 }
 
 // `sync --json` progress, decoded: complete, the two body lists (omitted
-// when empty — nil here, and syncNote reads len) and the stash count.
+// when empty — nil here, and syncNote reads len) and the stash count. The
+// first reply is a v11 one (furrow `v11` ee510e4, ids renamed) with a
+// committed body and a stash entry added by hand.
 func TestSyncProgressDecodesIntoTheReport(t *testing.T) {
 	var prog syncProgressJSON
-	raw := `{"committed":true,"pulled":true,"pushed":true,"conflict":false,"complete":false,"pending_bodies":["t-a"],"committed_bodies":["t-b","t-c"],"pending_stash":[{"ref":"stash@{0}","paths":["stray.txt"]}]}`
+	raw := `{"committed":true,"pulled":true,"pushed":true,"conflict":false,"complete":false,"committed_bodies":["t-b","t-c"],"pending_bodies":["t-a"],"pending_stash":[{"ref":"stash@{0}","paths":["stray.txt"]}],"revisit":{"epic-stuck":["e-x"]},"lint":{"errors":1,"codes":{"repeat-no-timezone":1}}}`
 	if err := json.Unmarshal([]byte(raw), &prog); err != nil {
 		t.Fatal(err)
 	}
@@ -1160,7 +1157,7 @@ func TestSyncNamesEveryDirtyBodyAndKeepsOneRewrittenWhileItRan(t *testing.T) {
 	p.noteDirty("t-b")
 	p.noteDirty("t-a")
 	named := p.dirtySnapshot()
-	if got := syncArgs(named); !slices.Equal(got, []string{"sync", "--json", "-b", "t-a", "-b", "t-b"}) {
+	if got := syncArgs(named); !slices.Equal(got, []string{"sync", "--json", "--include-body", "t-a", "--include-body", "t-b"}) {
 		t.Errorf("argv = %v", got)
 	}
 	p.noteDirty("t-a") // rewritten mid-sync
@@ -1171,7 +1168,7 @@ func TestSyncNamesEveryDirtyBodyAndKeepsOneRewrittenWhileItRan(t *testing.T) {
 	if _, still := p.dirty["t-b"]; still {
 		t.Error("t-b was committed as named and must be forgotten")
 	}
-	if got := syncArgs(p.dirtySnapshot()); !slices.Equal(got, []string{"sync", "--json", "-b", "t-a"}) {
+	if got := syncArgs(p.dirtySnapshot()); !slices.Equal(got, []string{"sync", "--json", "--include-body", "t-a"}) {
 		t.Errorf("next argv = %v", got)
 	}
 }

@@ -35,7 +35,6 @@ func TestEveryGuardedWriteRefusesAnUnknownIDTheSameWay(t *testing.T) {
 		{"SetBody", func(b *Board) error { return b.SetBody("t-ghost", "本文") }},
 		{"SetFields", func(b *Board) error { return b.SetFields("t-ghost", FieldPatch{}) }},
 		{"AppendNote", func(b *Board) error { return b.AppendNote("t-ghost", "追記") }},
-		{"Review", func(b *Board) error { return b.Review("t-ghost") }},
 		{"DepAdd", func(b *Board) error { return b.DepAdd("t-ghost", "t-dep") }},
 		{"DepRm", func(b *Board) error { return b.DepRm("t-ghost", "t-dep") }},
 		{"CheckAdd", func(b *Board) error { return b.CheckAdd("t-ghost", "手順") }},

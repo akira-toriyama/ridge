@@ -16,7 +16,7 @@ import (
 // `closed` itself and has no flag to set it.
 func labClose(t *testing.T, dir, id string, days int) {
 	t.Helper()
-	lab(t, dir, "furrow", "set", id, "-s", "done")
+	lab(t, dir, "furrow", "set", id, "--lane", "done")
 	path := filepath.Join(dir, ".furrow", "tasks", id+".json")
 	raw, err := os.ReadFile(path) //nolint:gosec // G304: the path is the throwaway store's own shard, built from t.TempDir()
 	if err != nil {
@@ -53,7 +53,7 @@ func TestContractSweepRoundTrip(t *testing.T) {
 	// edge onto the aged task would leave nothing archivable.
 	open := labAdd(t, dir, "open, waits on the fresh one", "--dep", fresh)
 	labClose(t, dir, old, 60)
-	lab(t, dir, "furrow", "set", fresh, "-s", "done")
+	lab(t, dir, "furrow", "set", fresh, "--lane", "done")
 
 	s, err := p.SweepPreview()
 	if err != nil {
@@ -125,6 +125,17 @@ func TestContractSweepRoundTrip(t *testing.T) {
 		t.Errorf("restored = %+v, want back in done with its closed stamp", tk)
 	}
 
+	// The preview's pending (furrow v11's key; `changed` before) is what
+	// Tidy reads to tell "nothing to prune" from "not applied": read under
+	// the old key it is false forever, and a refused apply passes as done.
+	var preview tidyJSON
+	if err := json.Unmarshal(lab(t, dir, "furrow", "tidy", "--json"), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !preview.Pending || preview.Applied || len(preview.DoneDeps) != 1 {
+		t.Errorf("tidy preview = %+v, want pending with one done-dep edge", preview)
+	}
+
 	// Tidy: the class goes, updated does not move.
 	before := p.Board().Task(open).Updated
 	if err := p.Tidy(board.TidyDoneDeps); err != nil {
@@ -142,5 +153,12 @@ func TestContractSweepRoundTrip(t *testing.T) {
 	s, _ = p.SweepPreview()
 	if len(s.DoneDeps) != 0 {
 		t.Errorf("done_deps after tidy = %+v", s.DoneDeps)
+	}
+	preview = tidyJSON{}
+	if err := json.Unmarshal(lab(t, dir, "furrow", "tidy", "--json"), &preview); err != nil {
+		t.Fatal(err)
+	}
+	if preview.Pending {
+		t.Errorf("tidy preview after the prune = %+v, want nothing pending", preview)
 	}
 }

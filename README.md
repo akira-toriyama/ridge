@@ -7,7 +7,7 @@ The contract that ridge never imports furrow's Go packages, and why, is in
 [CLAUDE.md](CLAUDE.md); terms are canonical in [glossary.md](glossary.md).
 
 ```sh
-go run ./cmd/ridge            # start on the real furrow board (furrow v6.0.0+ on PATH — the contract job's pin in .github/workflows/build.yml is the floor)
+go run ./cmd/ridge            # start on the real furrow board (furrow v11.0.0+ on PATH — the contract job's pin in .github/workflows/build.yml is the floor)
 go run ./cmd/ridge -mock      # start on the built-in fixture (no furrow needed; its calendar is JST)
 go run ./cmd/ridge -dump      # emit one frame with no TTY (the fixture; -live for the real board)
 go run ./cmd/ridge -benchload # measure the real board's load latency and exit (read-only)
@@ -16,11 +16,12 @@ go run ./cmd/ridge -benchload # measure the real board's load latency and exit (
 ## Status
 
 Connected to the real furrow (t-s86r). Reads are three parallel execs —
-`board --json` / `ls -r '' --json` / `epic ls -r '' --all --json` — plus the
-body files (`-benchload` measures the latency on the real board). Writes go
+`board --json` / `ls --all-repos --all --json` / `epic ls --all-repos --all
+--json` — plus the body files, `bodies/<id>.md` in the store
+(`-benchload` measures the latency on the real board). Writes go
 through the **optimistic queue** (glossary: "persist queue"), which streams
-`furrow set / done / check / retitle / repo / ref / dep / note / review /
-edit --body` serially in the background — the list is canonical in the
+`furrow set / done / check / note / edit --body` serially in the
+background — the list is canonical in the
 Persist* methods of `internal/board/provider.go`. The exception is the
 **store-first** writes (quick add and epic management — glossary:
 "store-first").
@@ -153,8 +154,7 @@ deletes; while anything references the target the first `⏎` only arms
 `--force` — furrow's summary of what it will sever is on screen, with the
 first six edges listed under it — and a second `⏎` severs and deletes. Store-first: the card stays until the write lands, and
 the landing note says what was severed, whether a series ended and which
-assets another body kept (the asset words need a furrow newer than the
-v6.0.0 pin, whose report has no `assets` key). Headless: `-demo rm` /
+assets another body kept. Headless: `-demo rm` /
 `rmreferenced` / `rmforce` / `rmrepeat` / `rmwait` / `rmrefused` / `epicrm`.
 
 ### Boxes — the box overview
@@ -165,19 +165,17 @@ now" (why it is not a graph: glossary, "box overview"). `⏎` slices the board
 to that box (an `epic:<id>` slice term), `m` opens the box's overlay, `z`
 includes closed boxes, `^u/^d` page. The overlay's **body** row is the box's
 own record — the goal context and the activation log `furrow epic activate
---reason` appends, which ridge writes and could not read (t-qqnn). It is a
+--note` appends, which ridge writes and could not read (t-qqnn). It is a
 read stage over the raw lines (paged with `g`/`G` and `^u`/`^d`; a record
 runs to hundreds of rows) where `a` appends a paragraph (`furrow note` on the
 box) and `e` opens it in `$EDITOR` (`furrow edit`). `e` is refused while a
 store-first write of the overlay is in flight or unread, since `activate
---reason` appends to this very record furrow-side; the buffer is the store's
+--note` appends to this very record furrow-side; the buffer is the store's
 record as of the keypress, not the loaded snapshot, and a save is refused —
 the typed text kept in a named file — when the record moved while the editor
-was open; a buffer left untouched writes nothing and re-reads the board. Its
-**reviewed** row stamps furrow's review
-clock (`furrow review`, the one revisit's `epic_review_due` reads on a
-standing box). All three apply optimistically, like a task's. Headless:
-`-demo epicbody` / `epicnote` / `epicreview` / `epicbodybusy`; the close
+was open; a buffer left untouched writes nothing and re-reads the board.
+Both apply optimistically, like a task's. Headless:
+`-demo epicbody` / `epicnote` / `epicbodybusy`; the close
 gate before its re-read lands: `-demo epicclosereading` / `epicclosebusy` /
 `epicclosefailed`. A box furrow reports **waiting** (furrow
 #321: no member open, a parked member's due still ahead) carries `⧗` on its row
@@ -312,7 +310,6 @@ advertise a key that does not work. This table is only a foothold.
 | `1`-`9` / `V` | Switch / save a saved view (views.toml is canonical; `V` with no tabs = new) |
 | `Enter` | Move mode (`Enter` commits, `Esc` cancels). **With peek open, or in Table: the edit menu** |
 | `f` | Revisit lens (only the open tasks `furrow revisit` flags; the reason in peek; `-revisit` headless) |
-| `i` | Stamp the selected task reviewed (`furrow review <id>`; `updated` does not move) |
 | `q` | Quit |
 
 The bottom of the screen is one line, and it carries **what is not on the
