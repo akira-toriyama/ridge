@@ -24,8 +24,8 @@ import (
 // every token behind the odd quote). Unknown keys (and anything after the
 // first `:` of a known one) stay verbatim, so `ref:ui/addmode.go:42` and a
 // bare URL both survive. The inherited keys (label:/epic:/repo:) and the
-// focus-derived ones (status:/lane:) are refused with their own guidance
-// rather than silently titled: a user typing them expects them to land.
+// focus-derived one (lane:) are refused with their own guidance rather than
+// silently titled: a user typing them expects them to land.
 //
 // The parse itself never fails — the chips row renders it live on every
 // keystroke, mid-word and all — so everything uncommittable lands in bad,
@@ -235,7 +235,7 @@ func parseAddLine(raw string) (title string, tk addTokens) {
 			tk.bad = append(tk.bad, f.raw+" — only is:draft applies to an add; filter the view instead, or quote it to keep it in the title")
 		case "label", "epic", "repo":
 			tk.bad = append(tk.bad, f.raw+" — inherited from the filter; filter first, or quote it to keep it in the title")
-		case "status", "lane":
+		case "lane":
 			// NOT the filter's: the add lands in the focused column
 			// (enterAdd), and inheritContext never reads these keys.
 			tk.bad = append(tk.bad, f.raw+" — the add lands in the focused column; focus it first, or quote it to keep it in the title")

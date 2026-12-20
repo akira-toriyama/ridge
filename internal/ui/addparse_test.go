@@ -92,11 +92,14 @@ func TestParseAddLineSplitsTokensFromTheTitle(t *testing.T) {
 		{name: "inherited keys are refused with guidance",
 			raw: "t epic:e-x", title: "t",
 			tk: addTokens{bad: []string{"epic:e-x — inherited from the filter; filter first, or quote it to keep it in the title"}}},
-		// status:/lane: are NOT the filter's — the add lands in the focused
-		// column — so their guidance must not say "filter first" (review).
-		{name: "status and lane name the focused column instead",
+		// lane: is NOT the filter's — the add lands in the focused column —
+		// so its guidance must not say "filter first" (review).
+		{name: "lane names the focused column instead",
 			raw: "t lane:ready", title: "t",
 			tk: addTokens{bad: []string{"lane:ready — the add lands in the focused column; focus it first, or quote it to keep it in the title"}}},
+		// furrow v11 dropped `status:`, so it is an unknown key like any other.
+		{name: "status is no key and stays in the title",
+			raw: "t status:ready", title: "t status:ready"},
 		{name: "last value/effort/due wins",
 			raw: "t value:1 value:5 due:+1d due:+2d", title: "t",
 			tk: addTokens{value: 5, due: "+2d"}},
