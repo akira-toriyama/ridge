@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Refs are a SEQUENCE (furrow ref --help): adds append at the end in the
+// Refs are a SEQUENCE (furrow set --help, Refs): adds append at the end in the
 // order given, an add already present is a no-op, and a remove is exact-match.
 func TestSetFieldsRefsAppendInOrderAndDedupe(t *testing.T) {
 	b := NewBoard([]*Task{mk("a", "backlog")})
@@ -25,7 +25,7 @@ func TestSetFieldsRefsAppendInOrderAndDedupe(t *testing.T) {
 		t.Errorf("refs after duplicate add = %q, want unchanged", got)
 	}
 
-	// An empty add is REFUSED, mirroring furrow's own `--add ""` exit 2 —
+	// An empty add is REFUSED, mirroring furrow's own `--add-ref ""` exit 2 —
 	// silently skipping it would let the UI think an add landed.
 	if err := b.SetFields("a", FieldPatch{AddRefs: []string{""}}); err == nil {
 		t.Error("an empty ref add must refuse like furrow's exit 2")
@@ -35,11 +35,11 @@ func TestSetFieldsRefsAppendInOrderAndDedupe(t *testing.T) {
 	}
 }
 
-// furrow's --add/--rm are pflag StringArrays since #317 (measured on dev
-// 82b181b: `--add 'https://x/?a=1,2' --add 'say "hi"'` lands both, verbatim),
-// so a comma or a bare `"` is ordinary ref text here too. This pins that the
-// mirror refusal of the CSV era stays gone — its return would refuse refs
-// furrow accepts.
+// furrow's ref flags are pflag StringArrays since #317 (the contract suite
+// pins it: `set --add-ref 'https://x/?a=1,2' --add-ref 'say "hi"'` lands both,
+// verbatim), so a comma or a bare `"` is ordinary ref text here too. This pins
+// that the mirror refusal of the CSV era stays gone — its return would refuse
+// refs furrow accepts.
 func TestSetFieldsRefsKeepCommaAndQuoteVerbatim(t *testing.T) {
 	b := NewBoard([]*Task{mk("a", "backlog")})
 	refs := []string{

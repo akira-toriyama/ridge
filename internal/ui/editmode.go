@@ -358,7 +358,7 @@ func (m *Model) openField(f editField, t *board.Task) tea.Cmd {
 		e.stage = stageList
 		if f == fieldEpic {
 			// Epic is the one list whose row 0 DESTROYS a field: selecting
-			// "(unfiled)" persists `furrow set -e ""`. Every other stage's row 0
+			// "(unfiled)" persists `furrow set --clear-epic`. Every other stage's row 0
 			// is a reversible toggle, so opening on it is harmless there and is
 			// a trap here — open on the task's current epic instead, and only
 			// fall back to row 0 when the task really is unfiled.

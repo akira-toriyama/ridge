@@ -547,7 +547,7 @@ func TestEditListWindowsAroundTheCursor(t *testing.T) {
 }
 
 func TestEditEpicOpensOnTheCurrentEpic(t *testing.T) {
-	// Row 0 is "(unfiled)", whose Enter PERSISTS `furrow set -e ""`. A filed
+	// Row 0 is "(unfiled)", whose Enter PERSISTS `furrow set --clear-epic`. A filed
 	// task must never open there.
 	m := epicPickerModel(t, 101, "e-0042")
 	if got := m.edit.listIdx; got != 43 {
@@ -619,7 +619,7 @@ func TestEditDepsRemovesAndAddsEdges(t *testing.T) {
 }
 
 // A dep whose target is gone (archived, say) still renders — as the ? row —
-// and its removal must go through: real furrow accepts `dep --rm` on a
+// and its removal must go through: real furrow accepts `set --rm-dep` on a
 // dangling edge, so a store adapter that validates the DEP id refuses the one
 // removal that matters and rolls the board back.
 func TestEditDepsRemovesADanglingDep(t *testing.T) {
@@ -833,7 +833,7 @@ func TestNoteEscAndEmptySubmitAppendNothing(t *testing.T) {
 //   - the menu would render the closed box's title with nothing to distinguish
 //     it, so the one fact worth noticing is the one not shown;
 //   - the picker is INDEXED, and a current value it cannot represent lands the
-//     cursor on row 0, "(unfiled)", whose ⏎ persists `set -e ""`.
+//     cursor on row 0, "(unfiled)", whose ⏎ persists `set --clear-epic`.
 //
 // The second one is a silent unfile one keystroke from the cursor's resting
 // place, which is the trap the landing rule exists to prevent in the first

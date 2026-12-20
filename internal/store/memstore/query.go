@@ -24,7 +24,7 @@ import (
 //
 // Supported, at furrow's semantics:
 //
-//	lane:/status:  exact and case-SENSITIVE; an unknown lane REFUSES the whole
+//	lane:          exact and case-SENSITIVE; an unknown lane REFUSES the whole
 //	               query, the way furrow exits 2 unknown-lane with candidates
 //	repo:          owner/repo or the short name after the slash, compared
 //	               case-insensitively; a SHORT name that resolves to no repo

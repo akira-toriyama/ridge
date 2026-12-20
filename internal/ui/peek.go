@@ -120,11 +120,11 @@ func (m *Model) peekContent(w int) string {
 		meta2 = append(meta2, "labels "+strings.Join(t.Labels, ","))
 	}
 	b.WriteString(th.muted.Render(wrapJoin(meta2, " · ", w)) + "\n")
-	// The epic's own dep edges, resolved — `furrow epic dep --list`'s "waits
-	// on", in its wording. Gated on furrow's derived open_deps, the same
-	// field the slice panel counts for →N, so the two surfaces cannot
-	// disagree about whether a box still waits; with every dep satisfied
-	// there is no line, exactly as there is no arrow. That gate is this
+	// The epic's own dep edges, resolved, on a "waits on" line (the three
+	// states are `furrow epic show`'s). Gated on furrow's derived open_deps,
+	// the same field the slice panel counts for →N, so the two surfaces
+	// cannot disagree about whether a box still waits; with every dep
+	// satisfied there is no line, exactly as there is no arrow. That gate is this
 	// surface's own — the box overview renders its dep line over Deps
 	// instead — so it stays here rather than moving into the classifier.
 	//

@@ -139,7 +139,7 @@ func fixtureTasks() []*board.Task {
 			RepeatAnchor: ts("2026-09-30T14:59:59Z"),
 			// NOT from the snapshot, like the Due values: one file:line and one
 			// URL so the peek's refs section and the refs sub-editor render both
-			// forms furrow documents (`furrow ref` — file:line or URL) in one
+			// forms furrow documents (`furrow set --add-ref` — file:line or URL) in one
 			// frame. Order is load-bearing: refs are a sequence, and the tests
 			// pin that an add appends AFTER the URL.
 			Refs: []string{"docs/積載図-2026.md:18", "https://camp.example.com/loading-guide"},
@@ -665,14 +665,14 @@ func fixtureTasks() []*board.Task {
 // 332d064, in v11), and the active slot of its repo is e-fw2m's.
 //
 // e-x0k9 sits in Deps and NOT in OpenDeps because that is what furrow does
-// with it: measured on v5.0.0, a box carrying an open dep, a closed dep and a
-// dangling one reported open_deps = [the open one] alone, and `epic dep --list`
-// printed the three as [open] / [closed] / [?]. The edge cannot be made with
-// the CLI — `epic set --add-dep` on an unknown ref is exit 2 — so it
-// was built by removing the target's shard, which is how a hand edit or a merge
-// produces it; `epic-dep-missing` is in furrow's lint vocabulary at severity
-// ERROR. Same deal graph.go strikes staying cycle-safe over a board that has no
-// cycles.
+// with it: measured on v5.0.0 and again on a v11 build (da1de584), a box
+// carrying an open dep, a closed dep and a dangling one reported open_deps =
+// [the open one] alone, and v11's `epic show` printed the three as (open) /
+// (closed) / (missing). The edge cannot be made with the CLI — `epic set
+// --add-dep` on an unknown ref is exit 2 — so it was built by removing the
+// target's shard, which is how a hand edit or a merge produces it;
+// `epic-dep-missing` is in furrow's lint vocabulary at severity ERROR. Same
+// deal graph.go strikes staying cycle-safe over a board that has no cycles.
 //
 // The Repos/Active shape is load-bearing for the epic overlay, not decoration:
 //   - EXACTLY ONE box is Active (e-fw2m), because furrow allows at most one per

@@ -24,14 +24,14 @@ import (
 // renders over Deps whether or not any is still open. This file classifies one
 // edge it is handed and decides nothing about whether to draw a line at all.
 //
-// WHY THESE WORDS. furrow's `epic dep --list` prints [open], [closed] and [?],
+// WHY THESE WORDS. furrow's `epic show` prints (open), (closed) and (missing),
 // and over the --all read all three are decidable from what the board holds —
-// measured on v5.0.0 with one box carrying all three at once, open_deps was
-// exactly the OPEN dep, excluding both the closed and the dangling one. So a
-// dep the board holds as closed renders (closed), and one it cannot resolve at
-// all renders (missing) — furrow's lint code is epic-dep-missing, at severity
-// ERROR. Calling that second one "satisfied" would put a reassuring word on a
-// broken reference.
+// measured on v5.0.0 and again on a v11 build (da1de584) with one box carrying
+// all three at once, open_deps was exactly the OPEN dep, excluding both the
+// closed and the dangling one. So a dep the board holds as closed renders
+// (closed), and one it cannot resolve at all renders (missing) — furrow's lint
+// code is epic-dep-missing, at severity ERROR. Calling that second one
+// "satisfied" would put a reassuring word on a broken reference.
 //
 // (satisfied) survives for the case the measurement says cannot happen: furrow
 // settled a dep whose box this board still shows OPEN. No board furrow

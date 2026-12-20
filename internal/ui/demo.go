@@ -427,7 +427,7 @@ func (m *Model) demoState(kind string) error {
 		// The revisit lens with the peek on a flagged task: the ↻ chip in
 		// the filter row, the board narrowed to what furrow revisit flags,
 		// and the peek's reason line. demoMixedDepsTask's row carries the
-		// dep_done signal (a done dep) on top of the fixture-wide staleness.
+		// dep-done signal (a done dep) on top of the fixture-wide staleness.
 		// setRevisit(true), not a toggle: -revisit may already have turned
 		// the lens on, and a toggle would cancel it.
 		subj, err := m.demoMixedDepsTask("revisit")
@@ -1485,7 +1485,7 @@ func (m *Model) demoRefsTask(demo string) (*board.Task, error) {
 }
 
 // demoMixedDepsTask is an open task waiting on one open task and one done
-// one: both dep glyphs in a single frame, the dep_done revisit signal, and
+// one: both dep glyphs in a single frame, the dep-done revisit signal, and
 // an open blocker for the map to seed on.
 func (m *Model) demoMixedDepsTask(demo string) (*board.Task, error) {
 	return m.demoTask(demo, "is open and waits on both an open task and a done one", func(t *board.Task) bool {

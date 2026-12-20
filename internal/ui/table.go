@@ -97,7 +97,7 @@ func sortCmp(a, b *board.Task, k sortKey) int {
 
 // tableRows is the filtered board flattened in lane-then-priority order, then
 // re-ordered by the active sort. The sort is a LOCAL sort.SliceStable over the
-// same snapshot the board renders — furrow `ls --sort` has 4 keys, none of
+// same snapshot the board renders — furrow `ls --sort` has 5 keys, none of
 // them due, and would be a second read racing this one. Stability means ties
 // (and every unset value) keep canonical order.
 func (m *Model) tableRows() []*board.Task {

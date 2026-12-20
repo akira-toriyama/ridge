@@ -288,7 +288,7 @@ func cardLines(t *board.Task, g *board.Graph, th *theme, w int) []string {
 		left += " " + th.chipAlt.Render(r)
 	} else {
 		// No repo attached = a draft, furrow's definition. The board reads
-		// drafts (load's empty -r) that `furrow ls` hides by default, so the
+		// drafts (load's --all-repos) that `furrow ls` hides by default, so the
 		// card must SAY so — an absent repo chip alone reads as nothing.
 		left += " " + th.dim.Render("draft")
 	}

@@ -200,7 +200,7 @@ type Provider interface {
 	// the sweep: furrow's maintenance passes (sweep.go)
 	//
 	// SweepPreview is the read: `archive` dry-run, `tidy` preview and the
-	// archive store, over the WHOLE board (the empty -r, like load). Every
+	// archive store, over the WHOLE board (--all-repos, like load). Every
 	// candidate is furrow's; a refused read returns an error and no Sweep.
 	SweepPreview() (Sweep, error)
 
@@ -295,9 +295,9 @@ type EpicAddOptions struct {
 }
 
 // EpicPatch is one `furrow epic set` write. nil/empty means "untouched"; a
-// pointed-to zero clears (--goal "" is furrow's clear, and --standing=false /
-// --pinned=false are its explicit negatives — an omitted flag never touches the
-// stored value).
+// pointed-to zero clears (--clear-goal is furrow's clear, and --standing=false
+// / --pinned=false are its explicit negatives — an omitted flag never touches
+// the stored value).
 //
 // Title has no clearing form on purpose: `epic set --title ""` is exit 2
 // ("epic title must not be empty"), so an empty rename is refused upstream.
@@ -464,7 +464,7 @@ func (o AddOptions) Validate() error {
 
 // FieldPatch is one already-applied metadata edit. nil means "untouched";
 // the zero value of a pointed-to field means "clear" (furrow --clear-value /
-// --clear-effort / --clear-due / -e "").
+// --clear-effort / --clear-due / --clear-epic).
 type FieldPatch struct {
 	Value     *int // 1..5; 0 clears
 	Effort    *int // 1..5; 0 clears
@@ -482,7 +482,7 @@ type FieldPatch struct {
 	// at the end and keeps the order given. Add is idempotent, Rm is
 	// exact-match and a no-op on an absent ref (measured on dev 60074b8).
 	// The form is free text (file:line or URL) and reaches furrow verbatim,
-	// `,` and `"` included — --add/--rm are pflag StringArrays since furrow
+	// `,` and `"` included — --add-ref/--rm-ref are pflag StringArrays since furrow
 	// #317 (measured on dev 82b181b). SetFields refuses only an empty add.
 	AddRefs []string
 	RmRefs  []string

@@ -108,7 +108,7 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	case got.Title != title:
 		t.Errorf("title = %q, want %q", got.Title, title)
 	case got.Goal != "":
-		t.Errorf(`goal = %q, want "" — --goal "" is furrow's clear`, got.Goal)
+		t.Errorf(`goal = %q, want "" — --clear-goal is furrow's clear`, got.Goal)
 	case !got.Standing:
 		t.Error("--standing=true did not land")
 	case got.Pinned:
@@ -130,10 +130,9 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 		t.Error("--rm-meta left the key behind")
 	}
 
-	// The repo flags are their OWN pair (--add-repo/--rm-repo), not the task
-	// side's --add/--rm: swapping them for anything else rode the whole suite
-	// green before this case existed, and repos are what decides whether a box
-	// can be activated at all.
+	// The repo flags are --add-repo/--rm-repo: swapping them for anything else
+	// rode the whole suite green before this case existed, and repos are what
+	// decides whether a box can be activated at all.
 	if err := p.EpicSet(id, board.EpicPatch{AddRepos: []string{"lab/other"}}); err != nil {
 		t.Fatalf("epic set --add-repo: %v", err)
 	}
@@ -174,7 +173,7 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	// meaning.
 	empty := ""
 	if err := p.EpicSet(id, board.EpicPatch{Title: &empty}); err == nil {
-		t.Error(`--title "" must refuse; only --goal "" clears`)
+		t.Error(`--title "" must refuse; only the goal has a clear (--clear-goal)`)
 	}
 }
 
@@ -256,7 +255,7 @@ func TestContractEpicDepAddAndRm(t *testing.T) {
 	blocker := labEpic(t, dir, "先に閉じる箱", "lab/lab")
 
 	if err := p.EpicDepAdd(waiter, blocker); err != nil {
-		t.Fatalf("epic dep: %v", err)
+		t.Fatalf("epic set --add-dep: %v", err)
 	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
@@ -286,7 +285,7 @@ func TestContractEpicDepAddAndRm(t *testing.T) {
 	}
 
 	if err := p.EpicDepRm(waiter, blocker); err != nil {
-		t.Fatalf("epic dep --rm: %v", err)
+		t.Fatalf("epic set --rm-dep: %v", err)
 	}
 	// Removing an edge that is not there is a no-op since furrow v11, as
 	// adding one already there is: `epic set`'s list grammar.

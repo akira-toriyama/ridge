@@ -723,7 +723,8 @@ func TestEpicEmptyPatchNeverQueues(t *testing.T) {
 	}
 }
 
-// `epic set --title ""` is exit 2 and has no clearing meaning, unlike --goal "".
+// `epic set --title ""` is exit 2 and the title has no clearing form, unlike
+// the goal (--clear-goal).
 func TestEpicTitleRefusesEmptyWhileGoalClears(t *testing.T) {
 	m := boardModel(t, 240, 50)
 	sliceOnEpicAxis(t, m, "e-c4mt")
@@ -748,7 +749,7 @@ func TestEpicTitleRefusesEmptyWhileGoalClears(t *testing.T) {
 	}
 	m.epic.input.SetValue("")
 	if cmd := m.onEpicKey(keyMsg("enter")); cmd == nil {
-		t.Error(`an empty goal must queue the clear — --goal "" is furrow's clearing form`)
+		t.Error(`an empty goal must queue the clear — --clear-goal is furrow's clearing form`)
 	}
 }
 

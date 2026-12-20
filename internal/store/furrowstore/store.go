@@ -98,17 +98,19 @@ func (p *Store) ReadBody(id string) (string, error) {
 
 // Sync is furrow's thin git wrapper: commit the board, pull --rebase, push
 // (board.Provider), with every body this process wrote and no sync has
-// committed since named by --include-body (Store.dirty). A bare `furrow sync` leaves a
-// MODIFIED body for its author — a shared checkout never commits a
-// co-located operator's WIP — and furrow's journal of the bodies it wrote
-// itself does not carry `edit --body` (t-sbcn, filed against furrow), so
-// PersistBody's writes would sit in the checkout unpublished; --include-body
-// is the sanctioned "commit mine" flag, and on a body already clean it is a
-// no-op (measured on dev 0f7559d). The set is per process: a body written in a
-// session that never synced is a modified body the next session cannot
-// tell from a hand edit, and is reported pending like one. The reply is
-// `sync --json`'s progress; the ids it reports committed leave the set
-// unless a write landed while furrow ran (forgetCommitted — a write inside
+// committed since named by --include-body (Store.dirty). A bare `furrow sync`
+// leaves a MODIFIED body for its author — a shared checkout never commits a
+// co-located operator's WIP — unless furrow's own record says furrow wrote
+// it. That record carries `edit --body`, so a bare sync publishes
+// PersistBody's write too, but it is best-effort: a write furrow could not
+// record stays pending, and furrow says so on stderr, which this adapter
+// does not read on exit 0. Naming the body does not lean on the record:
+// --include-body is the sanctioned "commit mine" flag, and on a body already
+// clean it is a no-op (all three measured on a v11 build, da1de584). The set
+// is per process: a body written in a session that never synced is left to
+// furrow's record, and is reported pending where the record lacks it. The
+// reply is `sync --json`'s progress; the ids it reports committed leave the
+// set unless a write landed while furrow ran (forgetCommitted — a write inside
 // furrow's own add→commit window is in the commit and stays named anyway,
 // which costs a no-op --include-body per sync, never a body). Network-bound,
 // so it gets its own generous deadline; the caller reloads afterwards to
@@ -863,8 +865,9 @@ func (p *Store) PersistDepRm(id, dep string) error {
 // these compose argv, run one furrow command and report its verdict. Every
 // argv fact below was measured against the release
 // .github/workflows/build.yml pins for the contract job — v4.0.0 originally,
-// re-measured on v5.0.0 and v5.1.0 as the pin moved, and on a build of
-// furrow's `v11` branch (ee510e4) for the v11.0.0 pin. Measure against the PIN, never
+// re-measured on v5.0.0 and v5.1.0 as the pin moved, and on builds of
+// furrow's `v11` branch (ee510e4, then da1de584) for the v11.0.0 pin. Measure
+// against the PIN, never
 // `which furrow`: the two overtake each other in BOTH directions (`epic
 // reopen` landed in furrow on 2026-08-11, two days after v4.0.0 shipped and
 // sixteen before v5.0.0 carried it; and on the day v5.0.0 shipped the

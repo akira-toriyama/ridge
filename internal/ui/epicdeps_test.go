@@ -12,11 +12,11 @@ import (
 )
 
 // The peek resolves the selected task's epic deps — furrow's "open after
-// those close" edge, in `furrow epic dep --list`'s own "waits on" wording.
+// those close" edge — on a "waits on" line.
 // t-y4st's box (e-c4mt) waits on the open e-fw2m and carries two deps furrow
 // has already resolved away (outside open_deps): e-2b7h, which the --all read
 // shows CLOSED, and e-x0k9, which it cannot resolve at all. Those are furrow's
-// own three states — `epic dep --list` prints [open]/[closed]/[?] — and the
+// own three states — `epic show` prints (open)/(closed)/(missing) — and the
 // line must keep them apart. Collapsing them is the failure this pins, and
 // calling the third one "satisfied" is the specific collapse that puts a
 // reassuring word on what furrow lints as an error.
@@ -46,7 +46,7 @@ func TestPeekResolvesTheEpicsOwnDeps(t *testing.T) {
 // slice panel's →N counts, so the two surfaces cannot contradict each other.
 // A dep-less epic, an unfiled task, and (the case the fixture cannot hold) an
 // epic whose every dep is already satisfied all stay without it: furrow's
-// revisit calls that state epic_dep_done — its turn to open, not a wait.
+// revisit calls that state epic-dep-done — its turn to open, not a wait.
 func TestPeekOmitsTheDepLineWhenNothingIsOpen(t *testing.T) {
 	for _, id := range []string{"t-kv82", "t-ehk7"} { // e-p3dx member; unfiled
 		m := boardModel(t, 240, 50)

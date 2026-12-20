@@ -271,8 +271,9 @@ func groupRepos(l *boxLayout) []string {
 }
 
 // The pack at the real board's scale, recorded as numbers rather than as a
-// feeling. 153 boxes over 31 repos is what `furrow epic ls -r "" --all` served
-// on 2026-08-28; the widths are this repo's supported range (240 floor, 400
+// feeling. 153 boxes over 31 repos is what the read of every box on the board
+// served on 2026-08-28 (`furrow epic ls --all-repos --all` in v11's
+// spelling); the widths are this repo's supported range (240 floor, 400
 // target). A change to boxPanelMinW or boxMaxCols moves these, and moving them
 // silently is how an overview turns into a column of ids.
 //

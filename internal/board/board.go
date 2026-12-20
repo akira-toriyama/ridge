@@ -828,11 +828,12 @@ func readsBack(s string, due time.Time) bool {
 	return err == nil && back.Equal(due)
 }
 
-// validateRef mirrors the one refusal furrow's ref flag still has: an empty
-// --add is furrow's own exit 2. Everything else is free text that reaches the
-// store verbatim — `,` and `"` included — since furrow #317 made --add/--rm
-// and `add --ref` pflag StringArrays (measured on dev 82b181b). Do not
-// reintroduce a character filter here: it would refuse refs furrow accepts.
+// validateRef mirrors the one refusal furrow's ref flags still have: an empty
+// --add-ref is furrow's own exit 2. Everything else is free text that reaches
+// the store verbatim — `,` and `"` included — since furrow #317 made the ref
+// flags (`set --add-ref` / `--rm-ref` in v11, and `add --ref`) pflag
+// StringArrays (measured on dev 82b181b). Do not reintroduce a character
+// filter here: it would refuse refs furrow accepts.
 func validateRef(r string) error {
 	if r == "" {
 		return fmt.Errorf("a ref cannot be empty")
@@ -939,9 +940,10 @@ func (b *Board) SetFields(id string, p FieldPatch) error {
 	for _, r := range p.RmRepos {
 		t.Repos = slices.DeleteFunc(t.Repos, func(s string) bool { return s == r })
 	}
-	// Append order preserved, add idempotent, rm exact-match — `furrow ref`'s
-	// contract (refs are a sequence, not a sorted set). Nothing here narrows:
-	// the only refusal is the empty add, already made above.
+	// Append order preserved, add idempotent, rm exact-match — the contract
+	// of `furrow set --add-ref` / `--rm-ref` (refs are a sequence, not a
+	// sorted set). Nothing here narrows: the only refusal is the empty add,
+	// already made above.
 	for _, r := range p.AddRefs {
 		if !slices.Contains(t.Refs, r) {
 			t.Refs = append(t.Refs, r)

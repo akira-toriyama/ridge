@@ -241,7 +241,7 @@ func TestTreeOfStillMarksAGenuinelyRepeatedSubtree(t *testing.T) {
 	}
 }
 
-// DepAdd mirrors `furrow dep`'s contract — every dep must exist, adding is
+// DepAdd mirrors `furrow set --add-dep`'s contract — every dep must exist, adding is
 // acyclic and idempotent — so a form it refuses is a form the UI cannot even
 // send. The persist's own verdict stays canonical; these only pin the mirror.
 func TestDepAddValidatesLikeFurrow(t *testing.T) {

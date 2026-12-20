@@ -95,7 +95,7 @@ func TestContractAddMapsTheDetailFlags(t *testing.T) {
 // auto-attach is the board config's `default_repo`, not the git remote).
 // With it set, the control arm proves the flag bites: a plain add lands
 // repo-attached, the --draft one lands repo-less, the default `furrow ls`
-// hides only the draft, the empty-`-r` load serves both, `is:draft` passes
+// hides only the draft, the `--all-repos` load serves both, `is:draft` passes
 // through -q, and the promote gesture is nothing draft-specific — the
 // existing repo attach.
 //
@@ -126,7 +126,7 @@ func TestContractAddDraftAndPromoteByRepoAttach(t *testing.T) {
 	}
 	got := p.Board().Task(id)
 	if got == nil {
-		t.Fatalf("%s is not on the board after the draft add — load must read drafts (empty -r)", id)
+		t.Fatalf("%s is not on the board after the draft add — load must read drafts (--all-repos)", id)
 	}
 	if len(got.Repos) != 0 {
 		t.Errorf("repos = %v, want none — --draft suppresses the default_repo", got.Repos)

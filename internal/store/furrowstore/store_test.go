@@ -664,7 +664,7 @@ func TestContractRefEditsAndNoteAppend(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One mixed write: rm one, add three — furrow composes all in one call.
-	// The comma'd URL and the quoted text pin furrow #317: --add/--rm are
+	// The comma'd URL and the quoted text pin furrow #317: --add-ref/--rm-ref are
 	// pflag StringArrays, so both land as ONE ref each, verbatim (the CSV era
 	// split the first and refused the second with exit 2).
 	if err := p.PersistFields(id, board.FieldPatch{
@@ -684,7 +684,7 @@ func TestContractRefEditsAndNoteAppend(t *testing.T) {
 	if want := []string{"https://example.com/spec", "-dash.md:1", "https://example.com/spec?rows=1,2", `say "hi"`}; strings.Join(got.Refs, "|") != strings.Join(want, "|") {
 		t.Errorf("refs = %v, want %v", got.Refs, want)
 	}
-	// --rm is exact-match on the verbatim text, quote and all.
+	// --rm-ref is exact-match on the verbatim text, quote and all.
 	if err := p.PersistFields(id, board.FieldPatch{RmRefs: []string{`say "hi"`}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1067,12 +1067,11 @@ func TestSyncProgressDecodesIntoTheReport(t *testing.T) {
 	}
 }
 
-// The publish chain against the real CLI, on a lab with a bare remote: a body
-// ridge rewrote is a modified file a bare `furrow sync` leaves for its author
-// (Store.Sync's doc; measured on dev 0f7559d: pending_bodies [id], complete
-// false), so the adapter names it with -b and the checkout is clean and
-// pushed after the sync; a hand edit is not ridge's to name and is reported
-// pending instead.
+// The publish chain against the real CLI, on a lab with a bare remote: the
+// adapter names a body ridge rewrote with --include-body, and the checkout is
+// clean and pushed after the sync; a hand edit is not ridge's to name and is
+// reported pending instead. On furrow v11 the first half holds without the
+// flag too, because furrow's own record takes the write (Store.Sync's doc).
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 // on PATH — which is CI's bite job, so the gate can never judge it there

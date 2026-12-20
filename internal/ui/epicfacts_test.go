@@ -228,7 +228,7 @@ func TestTheDepLineGatesDifferOnASettledBox(t *testing.T) {
 		t.Helper()
 		return board.NewBoard(
 			[]*board.Task{{ID: "t-solo", Title: "箱の中の一枚", Status: "backlog", Priority: 10, Epic: "e-done"}},
-			// Deps, but none of them open: furrow's epic_dep_done.
+			// Deps, but none of them open: furrow's epic-dep-done.
 			board.EpicInfo{ID: "e-done", Title: "待ち終わった箱", Done: 1, Total: 3,
 				Deps: []string{"e-sat", "e-closed"}},
 			board.EpicInfo{ID: "e-sat", Title: "満了した箱", Done: 2, Total: 6},
