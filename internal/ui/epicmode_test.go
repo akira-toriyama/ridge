@@ -1265,6 +1265,9 @@ func TestAMoveBetweenClosedLanesIsNotWordedAsAClose(t *testing.T) {
 	sliceOnEpicAxis(t, m, "e-shut")
 	press(m, "m")
 	if read := chooseLane(t, m, "dropped"); read != nil {
+		if said := ansiStrip(m.renderEpicConfirm(m.b.Epic("e-shut"), 72)) + m.status; strings.Contains(said, "close ") {
+			t.Errorf("the gate words a close while it reads: %s", said)
+		}
 		m.Update(read())
 	}
 	gate := ansiStrip(m.renderEpicConfirm(m.b.Epic("e-shut"), 72)) + m.status

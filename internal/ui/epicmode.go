@@ -293,7 +293,7 @@ func (m *Model) noteEpicStage() {
 		case box == nil:
 			m.note("box %s · lane — ⏎ confirms · esc backs out", e.id)
 		case !e.closeFresh:
-			m.note("close %s — %s · esc backs out", e.id, e.closeNote)
+			m.note("box %s → %s — %s · esc backs out", e.id, e.moveTo.Name, e.closeNote)
 		case box.Lane.Closed:
 			m.note("move %s to %s — closed already, so this closes nothing · ⏎ confirms · esc backs out", e.id, e.moveTo.Name)
 		default:
@@ -682,7 +682,7 @@ func (m *Model) commitEpicConfirm(box *board.EpicInfo) tea.Cmd {
 		// not a refusal, as the rm gate's (noteRmGate): a refusal would
 		// stand on the line past the read's landing, which noteEpicStage
 		// never overwrites.
-		m.note("close %s — %s", e.id, e.closeNote)
+		m.note("box %s → %s — %s", e.id, e.moveTo.Name, e.closeNote)
 		return nil
 	}
 	e.stage = stageMenu
@@ -1183,11 +1183,13 @@ func (m *Model) renderEpicMenu(box *board.EpicInfo, inner int) string {
 func (m *Model) renderEpicConfirm(box *board.EpicInfo, inner int) string {
 	th := m.th
 	hdr := "close this box — " + m.epic.moveTo.Name
+	if box.Lane.Closed {
+		hdr = "move this closed box — " + m.epic.moveTo.Name
+	}
 	detail := m.epic.closeNote
 	switch {
 	case !m.epic.closeFresh:
 	case box.Lane.Closed:
-		hdr = "move this closed box — " + m.epic.moveTo.Name
 		detail = "It is closed already, in " + box.Lane.Name + ", so this closes nothing: only the closed lane it stands in changes."
 	default:
 		// furrow closes a box with open members at exit 0 (measured on
