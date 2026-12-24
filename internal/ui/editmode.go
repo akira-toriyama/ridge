@@ -549,7 +549,7 @@ func (m *Model) editListRows(t *board.Task) []string {
 		rows := []string{"(unfiled)"}
 		for _, e := range m.epicPickList(t.Epic) {
 			row := e.ID + " " + e.Title
-			if !e.Closed.IsZero() {
+			if e.Lane.Closed {
 				row += " (closed)"
 			}
 			rows = append(rows, row)
@@ -854,8 +854,8 @@ func inputTitleFor(k inputKind) string {
 	return ""
 }
 
-// repeatCell is the repeat row's value AND its precondition, as epicActiveCell
-// is the active row's: furrow refuses a rule on a task with no due and on a
+// repeatCell is the repeat row's value AND its precondition: furrow refuses a
+// rule on a task with neither a due nor a start and on a
 // closed task — in that order (measured on v6.0.0: a closed task with no due
 // is answered with the due) — so the row says which applies BEFORE the press,
 // and openField refuses the press on the same ground (reason; "" when the
@@ -864,7 +864,7 @@ func inputTitleFor(k inputKind) string {
 // and opens: `--clear-repeat` is exit 0 there, so the drop stays reachable.
 func repeatCell(t *board.Task) (cell, reason string) {
 	switch {
-	case t.Due.IsZero():
+	case t.Due.IsZero() && t.Start.IsZero():
 		return "— needs a due first", "no due — a rule counts from the first occurrence; set due first"
 	case !t.Closed.IsZero() && t.Repeat == "":
 		return "— closed; reopen it first", "closed, so a rule on it could never fire — reopen it first"
@@ -887,7 +887,7 @@ func (m *Model) renderEditMenu(t *board.Task, inner int) string {
 			// A closed box resolves now, so without this the membership reads
 			// like any other and the one thing worth noticing about it — that
 			// furrow lints it, epic-closed — is the only thing not shown.
-			if !e.Closed.IsZero() {
+			if e.Lane.Closed {
 				epicLabel += " (closed)"
 			}
 		}

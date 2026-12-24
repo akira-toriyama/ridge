@@ -149,10 +149,10 @@ func TestEditEpicFileAndUnfile(t *testing.T) {
 	m := editModel(t, "t-ehk7") // unfiled in the fixture
 	m.edit.menuIdx = int(fieldEpic)
 	press(m, "enter")
-	m.edit.listIdx = 1 // the one fixture epic
+	m.edit.listIdx = 1 // the row under `(unfiled)`: the first open box
 	press(m, "enter")
-	if got := m.b.Task("t-ehk7").Epic; got != "e-fw2m" {
-		t.Errorf("epic = %q, want e-fw2m", got)
+	if got, want := m.b.Task("t-ehk7").Epic, m.b.Epics()[0].ID; got != want {
+		t.Errorf("epic = %q, want %s", got, want)
 	}
 	drainPersists(m, t)
 
@@ -844,7 +844,7 @@ func TestAClosedMembershipIsRepresentableInTheEpicPicker(t *testing.T) {
 	b := board.NewBoard([]*board.Task{task},
 		board.EpicInfo{ID: "e-open", Title: "開いている箱"},
 		board.EpicInfo{ID: "e-shut", Title: "閉じた箱",
-			Closed: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
 	)
 	m := New(memstore.NewWith(b), Options{})
 	m.w, m.h = 240, 50

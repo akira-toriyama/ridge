@@ -72,7 +72,6 @@ func (p *emptyProvider) PersistCheckReword(_ string, _ int, _ string) error { re
 func (p *emptyProvider) PersistDepAdd(_, _ string) error                    { return nil }
 func (p *emptyProvider) PersistDepRm(_, _ string) error                     { return nil }
 func (p *emptyProvider) EpicSet(string, board.EpicPatch) error              { return nil }
-func (p *emptyProvider) EpicActivate(_, _ string) error                     { return nil }
 func (p *emptyProvider) EpicDepAdd(_, _ string) error                       { return nil }
 func (p *emptyProvider) EpicDepRm(_, _ string) error                        { return nil }
 
@@ -80,14 +79,13 @@ func (p *emptyProvider) EpicAdd(string, board.EpicAddOptions) (string, error) {
 	return "", fmt.Errorf("no store")
 }
 
-func (p *emptyProvider) EpicDeactivate(string) (board.EpicPrevious, error) {
-	return board.EpicPrevious{}, nil
+func (p *emptyProvider) EpicMove(_, _, _ string) (board.EpicMoveReport, error) {
+	return board.EpicMoveReport{}, nil
 }
 
-func (p *emptyProvider) EpicDone(string) (board.EpicClose, error) {
-	return board.EpicClose{}, nil
+func (p *emptyProvider) EpicDone(string) (board.EpicMoveReport, error) {
+	return board.EpicMoveReport{}, nil
 }
-func (p *emptyProvider) EpicReopen(string) error { return nil }
 func (p *emptyProvider) Add(string, board.AddOptions) (string, error) {
 	return "", fmt.Errorf("no store")
 }

@@ -38,9 +38,10 @@ const (
 	glyphSortDesc = "▼"
 	// glyphEpicActive is `furrow brief`'s own marker for the box a repo is
 	// currently working out of — the same character, so the two surfaces read as
-	// one vocabulary. glyphEpicPinned likewise for the PERMANENT channel.
+	// one vocabulary. glyphEpicNamed is its hollow twin, for an open lane with
+	// no role of its own (boxLaneMark says which boxes carry it).
 	glyphEpicActive = "▶"
-	glyphEpicPinned = "◆"
+	glyphEpicNamed  = "▷"
 	// glyphWaiting marks a box furrow reports waiting {until, task} (#321):
 	// no member open, a parked member's due still ahead. furrow's own ⏳
 	// (U+23F3) is emoji-presentation and measures 2 cells (lipgloss.Width,
@@ -50,10 +51,8 @@ const (
 	// hourglass U+29D7 instead. layout_test pins the width.
 	glyphWaiting = "⧗"
 
-	// The roadmap's two timeline glyphs. glyphDue shares glyphEpicPinned's
-	// character on the arrowheads' licence: a diamond on a DATE AXIS is the
-	// milestone convention (GH draws its markers so), on an epic row it is
-	// the pin, and the two never label the same surface. glyphToday is
+	// The roadmap's two timeline glyphs. A diamond on a date axis is the
+	// milestone convention (GH draws its markers so). glyphToday is
 	// deliberately NOT the │ the pane separator uses: colour is exactly what
 	// -plain strips, so the two verticals must differ by shape.
 	glyphDue   = "◆"

@@ -196,7 +196,7 @@ func (m *Model) onSliceKey(msg tea.KeyPressMsg) tea.Cmd {
 
 	// The same key and the same word the dep map's scope toggle uses: one
 	// meaning across two surfaces. It exists so a box closed in an earlier
-	// session can be found at all — `epic reopen` lives behind `m`, and the
+	// session can be found at all — the way back lives behind `m`, and the
 	// default population deliberately hides its target.
 	case key.Matches(msg, m.keys.MapScope):
 		if m.sliceField != sliceEpic {
@@ -289,28 +289,7 @@ func (m *Model) sliceRows() []sliceRow {
 			// before the title is ever cut — boxRowLine's grammar. Riding the
 			// suffix, `v` landed after the title's ellipsis, which is the one
 			// place on the row a reader scanning the column never looks.
-			// furrow clears `active` when it closes a box, so the two never
-			// collide and the ladder can be a switch.
-			//
-			// boxRowLine's ladder has a third rung, `◆ pinned`. This one
-			// deliberately does not: the overview's column can afford to be
-			// exclusive, while the panel is the only surface `z` reaches and
-			// has to be able to say `v` and `◆` at once. So pinned stays in
-			// the suffix here, and an open pinned box carries `◆` in the
-			// panel's suffix where the overview carries it in its column.
-			mark := " "
-			switch {
-			case !e.Closed.IsZero():
-				mark = glyphDone
-			case e.Active:
-				mark = glyphEpicActive // furrow brief's own marker for the box a repo works out of
-			}
-			// Pinned stays ADDITIVE at the head of the suffix rather than
-			// joining the ladder: furrow keeps `pinned` when it closes a box
-			// (measured on v5.0.0 — `epic done` on a pinned box answers
-			// changed:[closed] and after.pinned true), so `v` + `◆` is a
-			// legitimate pair and one exclusive column could not say both.
-			//
+			mark, _ := m.boxLaneMark(e.Lane)
 			// Build the suffix FIRST and give the title whatever is left. The
 			// old `slicePanelW-11` hard-coded a 7-cell suffix budget, which
 			// only holds for single-digit counts with no stuck marker: the
@@ -321,11 +300,7 @@ func (m *Model) sliceRows() []sliceRow {
 			// progress/stuck").
 			// Measure the composed pieces; never hard-code a cell budget
 			// around CJK text.
-			suffix := ""
-			if e.Pinned {
-				suffix += " " + glyphEpicPinned
-			}
-			suffix += fmt.Sprintf(" %d/%d", e.Done, e.Total)
+			suffix := fmt.Sprintf(" %d/%d", e.Done, e.Total)
 			// The epic-dep readout: →N = this box waits on N still-open
 			// boxes ("open after those close"), straight off furrow's
 			// derived open_deps. Informational like the edge itself —
@@ -377,28 +352,24 @@ func (m *Model) sliceRows() []sliceRow {
 				tail = ansi.Truncate(strings.TrimPrefix(e.Title, title), one, "…")
 				wrapped = true
 			}
-			// The repo, where the title does not already say it and the row has
-			// cells standing empty. It is not decoration: 99 of the real
-			// board's 134 open boxes are the reserved ones — mandate /
-			// parking-lot / requests, one per repo — so for three quarters of
-			// this axis the repo is the ONLY thing that tells two rows apart,
-			// and those rows have 9-15 cells standing empty (measured
-			// 2026-09-13). The 25 of 35 remaining boxes whose title already
-			// opens with the repo get nothing: it would be the same word twice.
+			// The repo the box belongs to, where the title does not already say
+			// it and the row has cells standing empty. A reserved box opens its
+			// title with the repo (`ridge/parking-lot`), so it gets nothing: it
+			// would be the same word twice. The chip is for the short title
+			// that names no repo, where it is what tells two such rows apart.
 			// Against the BASENAME, not ShortRepo's `name+N`: a box titled
 			// `sill` in two repos reads `sill+1`, which is never a prefix of
 			// its own title, so the multi-repo boxes walked straight past the
-			// same-word-twice rule and rendered `sill sill+1`. Four boxes on
-			// the real board have that shape and are saved only by their
-			// titles wrapping. When the title already says the first repo, the
+			// same-word-twice rule and rendered `sill sill+1`. When the title
+			// already says the first repo, the
 			// `+N` remainder is the only part left worth showing.
 			repo := ""
-			if len(e.Repos) > 0 {
-				repo = board.ShortRepoName(e.Repos[0])
+			if len(e.MemberRepos) > 0 {
+				repo = board.ShortRepoName(e.MemberRepos[0])
 				if strings.HasPrefix(strings.ToLower(e.Title), strings.ToLower(repo)) {
 					repo = ""
 				}
-				if n := len(e.Repos) - 1; n > 0 {
+				if n := len(e.MemberRepos) - 1; n > 0 {
 					repo += fmt.Sprintf("+%d", n)
 				}
 			}
@@ -417,7 +388,7 @@ func (m *Model) sliceRows() []sliceRow {
 				title:  title,
 				tail:   tail,
 				suffix: suffix,
-				closed: !e.Closed.IsZero(),
+				closed: e.Lane.Closed,
 			}
 			var last string
 			if !wrapped {
@@ -738,10 +709,8 @@ func (m *Model) sliceRowBody(r sliceRow, li int, style lg.Style, hi bool) string
 		// one block rather than a column of glyphs. Two deliberate steps past
 		// boxRowLine, which dims the title alone: here the suffix dims too (the
 		// panel has no id chip to carry the contrast), and so does the stuck
-		// marker below. furrow reports stuck only on a box `next` reads
-		// (active or pinned) since 332d064, in v11, so a closed box no longer
-		// carries it (e-6k9x on the real board did, 2026-09-11); were one to,
-		// one warn-coloured cell in a dim row would be the loudest thing in
+		// marker below. furrow reports stuck of active boxes alone,
+		// so a closed box does not carry it; were one to, one warn-coloured cell in a dim row would be the loudest thing in
 		// the list.
 		sufStyle = th.dim
 		if !hi {

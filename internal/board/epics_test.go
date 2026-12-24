@@ -13,7 +13,7 @@ import (
 func epicBoard() *Board {
 	return NewBoard(nil,
 		EpicInfo{ID: "e-open1", Title: "開いている箱"},
-		EpicInfo{ID: "e-shut", Title: "閉じた箱", Closed: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
+		EpicInfo{ID: "e-shut", Title: "閉じた箱", Lane: FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
 		EpicInfo{ID: "e-open2", Title: "もう一つ開いている箱"},
 	)
 }
@@ -28,9 +28,7 @@ func TestEpicsIsTheOpenPopulationAndEpicsAllIsEverything(t *testing.T) {
 	if len(open) != 2 || open[0].ID != "e-open1" || open[1].ID != "e-open2" {
 		t.Errorf("Epics() = %v, want the two open boxes in furrow's order", epicIDs(open))
 	}
-	// Order is furrow's, and Epics() keeps it rather than re-sorting: the
-	// active box leads `epic ls` and the slice panel's first row is meant to
-	// be it.
+	// Order is furrow's, and Epics() keeps it rather than re-sorting.
 	if all := b.EpicsAll(); all[1].ID != "e-shut" {
 		t.Errorf("EpicsAll() reordered the read: %v", epicIDs(all))
 	}
@@ -43,7 +41,7 @@ func TestEpicsIsTheOpenPopulationAndEpicsAllIsEverything(t *testing.T) {
 func TestClosedBoxesNeverReachTheIndexedPopulation(t *testing.T) {
 	b := epicBoard()
 	for i, e := range b.Epics() {
-		if !e.Closed.IsZero() {
+		if e.Lane.Closed {
 			t.Errorf("Epics()[%d] = %s is closed", i, e.ID)
 		}
 	}
@@ -58,8 +56,8 @@ func TestEpicResolvesClosedBoxesToo(t *testing.T) {
 	if e == nil {
 		t.Fatal("a closed box must still resolve by id")
 	}
-	if e.Closed.IsZero() {
-		t.Error("the closing stamp must survive the read")
+	if !e.Lane.Closed || e.ClosedAt.IsZero() {
+		t.Error("the closed lane and its stamp must survive the read")
 	}
 	if b.Epic("e-nope") != nil {
 		t.Error("an id no read serves must stay nil — that is a different state from closed")
@@ -164,5 +162,49 @@ func TestEpicBodyAndNoteApplyAndKeepTheOpenCopyInStep(t *testing.T) {
 		if open.ID == "e-open1" && (open.Body != e.Body || !open.Updated.Equal(e.Updated)) {
 			t.Errorf("Epics() is a copy and must be re-indexed after a box write: %+v", open)
 		}
+	}
+}
+
+// A box's state is its lane's role. Every name below is one ridge has never
+// seen, so an accessor that compared a name would answer wrongly here.
+func TestActiveClashReadsRolesAndTheServedLimit(t *testing.T) {
+	lanes := map[string]EpicLane{
+		"いま":     {Name: "いま", Active: true},
+		"あと":     {Name: "あと", Default: true},
+		"active": {Name: "active", Closed: true}, // a role ridge must not infer from the word
+	}
+	at := func(limit int) *Board {
+		rules := EpicRules{Lanes: []EpicLane{lanes["いま"], lanes["あと"], lanes["active"]}, MaxActivePerRepo: limit}
+		return NewStoreBoard(boardLanes, nil, rules, []EpicInfo{
+			{ID: "e-a1", Lane: lanes["いま"], Repos: []string{"o/one", "o/two"}},
+			{ID: "e-a2", Lane: lanes["いま"], Repos: []string{"o/two"}},
+			// Its tasks are all done: it belongs to o/one and uses no slot of it.
+			{ID: "e-a3", Lane: lanes["いま"], MemberRepos: []string{"o/one"}},
+			{ID: "e-next", Lane: lanes["あと"], Repos: []string{"o/one", "o/two"}},
+			{ID: "e-free", Lane: lanes["あと"], Repos: []string{"o/three"}},
+			{ID: "e-bare", Lane: lanes["あと"]},
+			{ID: "e-word", Lane: lanes["active"], Repos: []string{"o/three"}},
+		}, true, "")
+	}
+	for _, c := range []struct {
+		limit         int
+		id, repo, who string
+	}{
+		{2, "e-next", "o/two", "e-a1,e-a2"}, // o/one has one user left to give
+		{1, "e-next", "o/one", "e-a1"},
+		{3, "e-next", "", ""},
+		{0, "e-next", "", ""}, // no limit
+		{1, "e-free", "", ""}, // e-word is not active, whatever its lane is called
+		{1, "e-bare", "", ""}, // a box using no repo takes no slot
+		{1, "e-a1", "", ""},   // active already
+		{1, "e-nope", "", ""},
+	} {
+		repo, holders := at(c.limit).ActiveClash(c.id)
+		if repo != c.repo || strings.Join(holders, ",") != c.who {
+			t.Errorf("limit %d, %s: clash = %q %v, want %q %s", c.limit, c.id, repo, holders, c.repo, c.who)
+		}
+	}
+	if open := epicIDs(at(1).Epics()); slices.Contains(open, "e-word") || len(open) != 6 {
+		t.Errorf("Epics() = %v, want every box outside the closed lane", open)
 	}
 }

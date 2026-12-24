@@ -49,7 +49,7 @@ func shapeWith(b *board.Board, archived map[string]bool, pruned map[string]map[s
 		}
 		tasks = append(tasks, t)
 	}
-	return board.NewStoreBoard(b.Lanes(), tasks, cloneEpics(b.EpicsAll()), b.Writable(), b.SchemaState())
+	return board.NewStoreBoard(b.Lanes(), tasks, b.EpicRules(), cloneEpics(b.EpicsAll()), b.Writable(), b.SchemaState())
 }
 
 func sweepTaskOf(t *board.Task) board.SweepTask {

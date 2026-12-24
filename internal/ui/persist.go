@@ -53,10 +53,9 @@ type persistOp struct {
 	// a refused one leaves no trace on the board at all — the reopened modal
 	// is the only thing that keeps the typed title alive.
 	epicAddTitle string
-	epicAddRepo  string
-	// note carries prose the WRITE computed — `epic deactivate`'s
-	// previous-active suggestion, which furrow derives from its activation log
-	// and ridge cannot, and a close's series report (repeatLine), whose
+	// note carries prose the WRITE computed — an epic move's
+	// previous-box suggestion, which furrow derives from its own activation
+	// stamps and ridge cannot, and a close's series report (repeatLine), whose
 	// successor id exists nowhere else until the re-read. run fills it on the
 	// queue's goroutine and the UI thread reads it only after persistDoneMsg
 	// has crossed the channel back, the same handoff addedID uses.
@@ -473,9 +472,8 @@ func (m *Model) storeFirstWrite(op persistOp, what string) tea.Cmd {
 //
 // A store-first write changes nothing on screen until it lands, so pressing
 // again is the natural mistake — and the queue would happily carry both. The
-// harm is not that furrow refuses the repeat (measured on v4.0.0: re-activating
-// the same box is exit 0, changed:[], and does not even add a second activation
-// record). It is that the overlay's rows still show the PRE-write values, so the
+// harm is not that furrow refuses the repeat (moving a box to the lane it is in
+// is exit 0, changed:[], and adds no second line to its record). It is that the overlay's rows still show the PRE-write values, so the
 // second gesture is aimed at a board the user cannot yet see, and its report
 // lands on the status line over the first write's.
 func (m *Model) refuseWhileWriting(label, what string) bool {
@@ -536,14 +534,14 @@ func (m *Model) persistPlacement(id, lane, gesture string) tea.Cmd {
 }
 
 // repeatLine is the one line a close's series report renders: `furrow
-// done`'s own words (seriesLine in furrow's cli), the due and the settled day
+// done`'s own words (seriesLine in furrow's cli), each date and the settled day
 // as the board-calendar day every ridge surface spells dates in. The successor's card arrives with the
 // re-read; this line is what names it, and until the re-read the only place
 // the id exists on screen.
 func repeatLine(r *board.RepeatReport) string {
 	line := "repeat: series complete — no further occurrences"
-	if !r.Completed {
-		line = fmt.Sprintf("repeat: next due %s (%s)", r.Due.In(board.Zone()).Format("2006-01-02"), r.Created)
+	if r.Created != "" {
+		line = "repeat: next " + seriesDates(r.Start, r.Due) + " (" + r.Created + ")"
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)
@@ -552,6 +550,19 @@ func repeatLine(r *board.RepeatReport) string {
 		line += " — settled through " + r.Settled.In(board.Zone()).Format("2006-01-02")
 	}
 	return line
+}
+
+// seriesDates spells the dates an occurrence carries: a series counts from a
+// due or from a start, and one with both hands both on.
+func seriesDates(start, due time.Time) string {
+	var dates []string
+	if !start.IsZero() {
+		dates = append(dates, "start "+start.In(board.Zone()).Format("2006-01-02"))
+	}
+	if !due.IsZero() {
+		dates = append(dates, "due "+due.In(board.Zone()).Format("2006-01-02"))
+	}
+	return strings.Join(dates, ", ")
 }
 
 // reloadKey is `r`, from the board and from every full-screen view

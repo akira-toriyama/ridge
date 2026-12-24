@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 
 	"github.com/akira-toriyama/ridge/internal/board"
@@ -34,6 +35,34 @@ func epicDepsListOnLastRow(t *testing.T) *Model {
 	}
 	m.epic.listIdx = 1
 	return m
+}
+
+// chooseLane opens the overlay's lane list and presses ⏎ on one lane: the
+// overlay is left on the reason input, or on the close gate with the re-read a
+// live store needs as the returned Cmd.
+func chooseLane(t *testing.T, m *Model, name string) tea.Cmd {
+	t.Helper()
+	m.epic.stage, m.epic.menuIdx = stageMenu, int(epicFieldLane)
+	press(m, "enter")
+	for i, l := range m.b.EpicLanes() {
+		if l.Name == name {
+			m.epic.listIdx = i
+			_, c := m.Update(keyMsg("enter"))
+			return c
+		}
+	}
+	t.Fatalf("the board has no epic lane %q", name)
+	return nil
+}
+
+// closeThrough drives a close to its provider call: the gate opens on a re-read
+// (openCloseGate) and refuses ⏎ until it lands, so land it, then confirm.
+func closeThrough(t *testing.T, m *Model, lane string) tea.Cmd {
+	t.Helper()
+	if read := chooseLane(t, m, lane); read != nil {
+		m.Update(read())
+	}
+	return m.onEpicKey(keyMsg("enter"))
 }
 
 // sliceOnEpicAxis opens the panel, puts it on the epic axis and lands the cursor
@@ -84,7 +113,7 @@ func TestEpicKeysExplainThemselvesOnTheOtherAxes(t *testing.T) {
 
 // A box closed in an earlier session is reachable ONLY through the widened
 // axis: the default population hides it, and `m` is the only door to the
-// overlay that owns `reopen`. Without this the reopen verb ships unreachable.
+// overlay that owns the way back. Without this it ships unreachable.
 func TestTheWidenedEpicAxisIsWhatReachesAClosedBox(t *testing.T) {
 	m := boardModel(t, 240, 50)
 	m.toggleSlice()
@@ -148,7 +177,7 @@ func TestSliceNoteAdvertisesTheEpicKeysOnlyOnTheEpicAxis(t *testing.T) {
 }
 
 // The overlay holds the box's ID, not the panel row index: furrow orders
-// `epic ls` active-first, so the very write the overlay issues can move the row.
+// `epic ls` by lane, so the very write the overlay issues can move the row.
 func TestEpicOverlayHoldsTheIDAcrossAReorderedPanel(t *testing.T) {
 	m := boardModel(t, 240, 50)
 	sliceOnEpicAxis(t, m, "e-c4mt")
@@ -187,45 +216,72 @@ func TestEpicOverlayEscReturnsToTheSlicePanel(t *testing.T) {
 	}
 }
 
-// The activate row states its precondition BEFORE the keystroke. furrow refuses
-// a second active box for a repo rather than swapping it in, so a UI that only
-// showed "no" would make exit 2 the first news of the rule.
-func TestEpicActiveCellNamesThePrecondition(t *testing.T) {
-	m := boardModel(t, 240, 50)
+// The lane list says what each lane does to a box, since the names are the
+// board's own, and states the active lane's precondition BEFORE the keystroke:
+// furrow refuses a box past the repo's limit rather than swapping one out, so a
+// list that only named the lane would make exit 2 the first news of the rule.
+func TestTheLaneListSaysWhatEachLaneIsAndWhichIsFull(t *testing.T) {
+	rows := func(id string) string {
+		m := boxOverlay(t, id)
+		m.epic.menuIdx = int(epicFieldLane)
+		press(m, "enter")
+		return frame(m)
+	}
+	// e-c4mt's repo has its two active boxes already.
+	out := rows("e-c4mt")
+	for _, want := range []string{
+		"  " + glyphEpicActive + " active — kyushu-trip is at its limit of 2 active (e-9wtv, e-fw2m)",
+		"● " + glyphEpicNamed + " shortlist ", // no role, so no description
+		"    someday — where a new box goes",
+		"    standing — permanent: never asked to finish",
+		"  " + glyphDone + " achieved — closes it as finished",
+		"  " + glyphDone + " dropped — closes it",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the lane list lost %q:\n%s", want, out)
+		}
+	}
+	// e-p3dx's repo has none, so the lane reads as its role.
+	if out := rows("e-p3dx"); !strings.Contains(out, glyphEpicActive+" active — open for work") || strings.Contains(out, "at its limit") {
+		t.Errorf("a box with a free slot must read the active lane's role:\n%s", out)
+	}
+}
 
-	if got := m.epicActiveCell(m.b.Epic("e-fw2m")); got != "yes" {
-		t.Errorf("the active box reads %q, want yes", got)
+// ⏎ on the lane the box is in moves nothing, and that is where the list opens:
+// two ⏎ in a row on the menu's lane row must not write.
+func TestTheLaneListOpensOnTheBoxesOwnLaneAndMovesNothingThere(t *testing.T) {
+	m := boxOverlay(t, "e-p3dx")
+	m.epic.menuIdx = int(epicFieldLane)
+	press(m, "enter")
+	if got := m.b.EpicLanes()[m.epic.listIdx].Name; got != "standing" {
+		t.Errorf("the list opened on %q, want the box's own lane", got)
 	}
-	// e-c4mt shares e-fw2m's repo, so its slot is taken.
-	if got := m.epicActiveCell(m.b.Epic("e-c4mt")); !strings.Contains(got, "e-fw2m") {
-		t.Errorf("a slot-blocked box reads %q — it must name the incumbent", got)
+	press(m, "enter")
+	if m.epic.stage != stageMenu || len(m.pending) != 0 || m.inflight || m.statusErr {
+		t.Errorf("stage %d, pending %d, status %q — want the menu and no write", m.epic.stage, len(m.pending), m.status)
 	}
-	// A box with no repos cannot be activated at all, and the reason differs.
-	noRepo := board.EpicInfo{ID: "e-bare", Title: "repo なし"}
-	if got := m.epicActiveCell(&noRepo); !strings.Contains(got, "repo") {
-		t.Errorf("a repo-less box reads %q — it must say a repo is needed first", got)
-	}
-	// A free slot says just "no". This case must use a box that is really ON the
-	// board: ActiveHolder returns "" early for an id it cannot resolve, so a
-	// synthetic EpicInfo would pass here even with the repo-overlap check
-	// deleted. e-p3dx's repo is the one no active box holds.
-	free := m.b.Epic("e-p3dx")
-	if free == nil || len(free.Repos) == 0 {
-		t.Fatal("setup: e-p3dx must be an on-board box with a repo")
-	}
-	if got := m.epicActiveCell(free); got != "no" {
-		t.Errorf("a box with a free slot reads %q, want no", got)
-	}
-	// And the overlap check itself: the holder is found through a SHARED repo,
-	// not by being active anywhere.
-	if got := m.b.ActiveHolder("e-p3dx"); got != "" {
-		t.Errorf("ActiveHolder(e-p3dx) = %q, want none — its repo is not held", got)
-	}
-	if got := m.b.ActiveHolder("e-9wtv"); got != "e-fw2m" {
-		t.Errorf("ActiveHolder(e-9wtv) = %q, want e-fw2m — they share tomo/kyushu-trip", got)
-	}
-	if got := m.b.ActiveHolder("e-nope"); got != "" {
-		t.Errorf("ActiveHolder on an unknown id = %q, want none", got)
+}
+
+// What furrow answers about the box to return to is shown for a box that held
+// a slot, and for no other: it answers for any box that closes.
+func TestThePreviousBoxIsNamedOnlyWhenASlotWasGivenUp(t *testing.T) {
+	for _, tc := range []struct{ box, want string }{
+		{"e-two", "epic move e-two someday · previous: e-prev 前の箱"}, // active
+		{"e-one", "epic move e-one standing"},
+	} {
+		m, p := storeFirstModel(t)
+		p.epicPrev = board.EpicPrevious{ID: "e-prev", Title: "前の箱"}
+		sliceOnEpicAxis(t, m, tc.box)
+		press(m, "m")
+		chooseLane(t, m, strings.Fields(tc.want)[3])
+		cmd := m.onEpicKey(keyMsg("enter"))
+		if cmd == nil {
+			t.Fatalf("%s: the move queued no write", tc.box)
+		}
+		m.onPersistDone(cmd().(persistDoneMsg))
+		if m.status != tc.want {
+			t.Errorf("status = %q, want %q", m.status, tc.want)
+		}
 	}
 }
 
@@ -483,10 +539,7 @@ func TestEpicWritesApplyNothingLocally(t *testing.T) {
 	// overlay's rows still show the pre-write values, so the repeat would be
 	// aimed at a board the user cannot see yet.
 	before := len(m.pending)
-	m.epic.menuIdx = int(epicFieldStanding)
-	if c := m.openEpicField(epicFieldStanding, m.b.Epic(m.epic.id)); c != nil {
-		_ = c
-	}
+	chooseLane(t, m, "standing")
 	m.onEpicKey(keyMsg("enter"))
 	if len(m.pending) != before {
 		t.Errorf("a second epic write queued while one was in flight (%d → %d)", before, len(m.pending))
@@ -534,11 +587,8 @@ func TestEveryEpicWriteLeavesThePendingWriteOnTheStatusRow(t *testing.T) {
 			m.epic.input.SetValue("新しいゴール")
 			m.onEpicKey(keyMsg("enter"))
 		}},
-		{"standing", func(m *Model) {
-			m.epic.menuIdx = int(epicFieldStanding)
-			if c := m.openEpicField(epicFieldStanding, m.b.Epic(m.epic.id)); c != nil {
-				_ = c
-			}
+		{"lane", func(m *Model) {
+			chooseLane(t, m, "standing")
 			m.onEpicKey(keyMsg("enter"))
 		}},
 	}
@@ -605,7 +655,7 @@ func TestEpicGestureWaitsForTheReReadAfterAWriteLands(t *testing.T) {
 
 // Which provider method each gesture reaches, and with what. Nothing pinned this
 // before: every assertion went through the board or the status row, so an
-// overlay that called EpicSet where it meant EpicActivate — or activated the
+// overlay that called EpicSet where it meant EpicMove — or moved the
 // wrong box — was green. scriptedProvider records exactly this.
 func TestEachEpicGestureReachesItsOwnProviderCall(t *testing.T) {
 	cases := []struct {
@@ -622,19 +672,13 @@ func TestEachEpicGestureReachesItsOwnProviderCall(t *testing.T) {
 			m.epic.input.SetValue("改名した箱")
 			m.onEpicKey(keyMsg("enter"))
 		}},
-		{"activate carries the reason", "", "epicactivate e-one reason=ユーザー依頼", func(m *Model) {
-			m.epic.menuIdx = int(epicFieldActive)
-			if c := m.openEpicField(epicFieldActive, m.b.Epic(m.epic.id)); c != nil {
-				_ = c
-			}
+		{"a move carries the reason", "", "epicmove e-one shortlist note=ユーザー依頼", func(m *Model) {
+			chooseLane(t, m, "shortlist")
 			m.epic.input.SetValue("ユーザー依頼")
 			m.onEpicKey(keyMsg("enter"))
 		}},
-		{"pinned", "", "epicset e-one", func(m *Model) {
-			m.epic.menuIdx = int(epicFieldPinned)
-			if c := m.openEpicField(epicFieldPinned, m.b.Epic(m.epic.id)); c != nil {
-				_ = c
-			}
+		{"a move with no reason", "", "epicmove e-one active note=", func(m *Model) {
+			chooseLane(t, m, "active")
 			m.onEpicKey(keyMsg("enter"))
 		}},
 		{"dep add", "", "epicdep e-one e-two", func(m *Model) {
@@ -648,23 +692,11 @@ func TestEachEpicGestureReachesItsOwnProviderCall(t *testing.T) {
 			m.epic.input.SetValue("e-two")
 			m.onEpicKey(keyMsg("enter"))
 		}},
-		// The lifecycle row is ONE row reading the box's own state, so each
-		// direction has to be driven separately to prove it picks the right
-		// verb. Both go through the confirm stage, like standing/pinned.
-		{"close", "", "epicdone e-one", func(m *Model) {
-			m.epic.menuIdx = int(epicFieldClosed)
-			// A live store's gate opens on a re-read (openCloseGate) and
-			// refuses ⏎ until it lands: land it, then confirm.
-			if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-				m.Update(c())
-			}
-			m.onEpicKey(keyMsg("enter"))
-		}},
-		{"reopen", "e-shut", "epicreopen e-shut", func(m *Model) {
-			m.epic.menuIdx = int(epicFieldClosed)
-			if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-				_ = c
-			}
+		// Two closed lanes, and only the done one is `epic done`'s.
+		{"finish", "", "epicdone e-one", func(m *Model) { closeThrough(t, m, "achieved") }},
+		{"drop", "", "epicmove e-one dropped note=", func(m *Model) { closeThrough(t, m, "dropped") }},
+		{"the way back", "e-shut", "epicmove e-shut someday note=", func(m *Model) {
+			chooseLane(t, m, "someday")
 			m.onEpicKey(keyMsg("enter"))
 		}},
 	}
@@ -700,8 +732,7 @@ func TestEachEpicGestureReachesItsOwnProviderCall(t *testing.T) {
 			// Store-first for EVERY gesture, not just the retitle: the board must
 			// be untouched until the re-read.
 			if got := *m.b.Epic(id); got.Title != before.Title || got.Goal != before.Goal ||
-				got.Active != before.Active || got.Pinned != before.Pinned ||
-				got.Standing != before.Standing || !got.Closed.Equal(before.Closed) ||
+				got.Lane != before.Lane || !got.ClosedAt.Equal(before.ClosedAt) ||
 				len(got.Deps) != len(before.Deps) ||
 				len(got.Labels) != len(before.Labels) || len(got.Repos) != len(before.Repos) {
 				t.Errorf("the board changed before furrow answered:\n got %+v\nwant %+v", got, before)
@@ -777,15 +808,9 @@ func TestEpicInputOnItsSeedWritesNothing(t *testing.T) {
 	}
 }
 
-// The new-box modal inherits the FILTER's repo — it matters more here than in
-// quick add, because a box naming no repo cannot be activated at all. Driven
-// through onSliceKey, not enterEpicNew directly: `A` only answers on the epic
-// axis, where any repo-axis pick has already been cleared by the axis switch,
-// so the typed repo: term is the one route a repo can still arrive by. The
-// old slice-derived inheritance was exactly the branch this path can never
-// reach — and its test called enterEpicNew() by hand, passing for the wrong
-// reason (found by review).
-func TestEpicNewInheritsTheFilterRepo(t *testing.T) {
+// The new box carries its title alone: a filter's repo is not the box's to
+// have, since a box has the repos its tasks name. It enters the default lane.
+func TestEpicNewCreatesTheBoxInTheDefaultLane(t *testing.T) {
 	m := New(memstore.New(), Options{})
 	m.w, m.h = 240, 50
 	m.recompute()
@@ -823,54 +848,9 @@ func TestEpicNewInheritsTheFilterRepo(t *testing.T) {
 	if got == nil {
 		t.Fatal("the created box is not on the board after the write landed")
 	}
-	if len(got.Repos) != 1 || got.Repos[0] != "tomo/kyushu-trip" {
-		t.Errorf("repos = %v, want the filter's repo inherited", got.Repos)
+	if len(got.Repos)+len(got.MemberRepos) != 0 || !got.Lane.Default {
+		t.Errorf("the new box is %+v, want no repo and the default lane", got)
 	}
-	if got.Active {
-		t.Error("a new box must never be active")
-	}
-}
-
-// A repo-axis pick must NOT leak into a box created after tabbing to the epic
-// axis: cycleSliceField cleared it, and the modal's chip said "no repo" — a
-// write carrying the dead pick would disagree with the frame the user read.
-func TestEpicNewDoesNotResurrectAClearedRepoSlice(t *testing.T) {
-	m := New(memstore.New(), Options{})
-	m.w, m.h = 240, 50
-	m.recompute()
-	m.toggleSlice()
-	m.sliceField = sliceRepo
-	if c := m.selectSlice(sliceRepo, "tomo/kyushu-trip"); c != nil {
-		_ = c
-	}
-	// tab · tab — the real axis walk repo → label → epic, clearing the pick.
-	_ = m.cycleSliceField(+1)
-	_ = m.cycleSliceField(+1)
-	if m.sliceField != sliceEpic {
-		t.Fatalf("two tabs from repo landed on %v, want the epic axis", m.sliceField)
-	}
-	if cmd := m.onSliceKey(keyMsg("A")); cmd == nil {
-		t.Fatal("A on the epic axis did not focus the new-box input")
-	}
-	m.epic.input.SetValue("素の箱")
-	cmd := m.onEpicNewKey(keyMsg("enter"))
-	if cmd == nil {
-		t.Fatal("the new box queued no write")
-	}
-	msg, ok := cmd().(persistDoneMsg)
-	if !ok || msg.err != nil {
-		t.Fatalf("the fixture refused the box: %v", msg.err)
-	}
-	m.onPersistDone(msg)
-	for _, e := range m.b.Epics() {
-		if e.Title == "素の箱" {
-			if len(e.Repos) != 0 {
-				t.Errorf("repos = %v, want none — the cleared pick must stay dead", e.Repos)
-			}
-			return
-		}
-	}
-	t.Fatal("the created box is not on the board after the write landed")
 }
 
 // A refused epic add must hand the typed title back by reopening the modal —
@@ -885,7 +865,6 @@ func TestARefusedEpicAddReopensTheModalWithTheTitle(t *testing.T) {
 		t.Fatal("A on the epic axis did not focus the new-box input")
 	}
 	m.epic.input.SetValue("薪ストーブ導入")
-	m.epic.newRepo = "tomo/kyushu-trip" // as a repo: filter would have seeded it
 	cmd := m.onEpicNewKey(keyMsg("enter"))
 	if cmd == nil {
 		t.Fatal("the new box queued no write")
@@ -902,9 +881,6 @@ func TestARefusedEpicAddReopensTheModalWithTheTitle(t *testing.T) {
 	}
 	if got := m.epic.input.Value(); got != "薪ストーブ導入" {
 		t.Fatalf("reopened title = %q, want the typed text back", got)
-	}
-	if m.epic.newRepo != "tomo/kyushu-trip" {
-		t.Errorf("reopened newRepo = %q — the inherited repo was silently lost", m.epic.newRepo)
 	}
 	if !m.statusErr {
 		t.Error("the refusal must surface as an error")
@@ -987,7 +963,7 @@ func TestEpicOverlaySurvivesTheBoxLeavingTheBoard(t *testing.T) {
 	prov.truth = func() *board.Board {
 		return board.NewBoard(
 			[]*board.Task{{ID: "t-a", Title: "a", Status: "ready", Priority: 10}},
-			board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Active: true},
+			board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
 		)
 	}
 	if err := prov.Reload(); err != nil {
@@ -1074,13 +1050,16 @@ func TestEpicDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		demo string
 		want []string
 	}{
-		// The panel: the ▶/◆ lifecycle markers and the keys only its note can
+		// The panel: the ▶/▷ lane marks and the keys only its note can
 		// advertise (`?` cannot be typed inside a modal).
 		// …and the waiting mark, on the fixture's one waiting box (furrow #321).
-		{"sliceepic", []string{glyphEpicActive, glyphEpicPinned, "1/2 " + glyphWaiting, "manages the box", "new box"}},
-		// The menu: the derived line furrow owns, and the activate precondition.
-		{"epic", []string{"box e-c4mt", "0/1 done", "no — slot held by e-fw2m",
-			"standing", "pinned", "meta", "origin,season"}},
+		{"sliceepic", []string{glyphEpicActive, glyphEpicNamed, "1/2 " + glyphWaiting, "manages the box", "new box"}},
+		// The menu: the derived lines furrow owns, and the lane.
+		{"epic", []string{"box e-c4mt", "0/1 done", "repos tomo/kyushu-trip",
+			"shortlist", "meta", "origin,season"}},
+		// The lane list: the box's own lane ticked, and the full one saying so.
+		{"epiclane", []string{"box e-c4mt", "lane — where this box stands", "● " + glyphEpicNamed + " shortlist",
+			"active — kyushu-trip is at its limit of 2 active (e-9wtv, e-fw2m)", "⏎ moves it there"}},
 		// The deps list: all THREE resolutions in one frame, each with the word
 		// furrow uses for it. The ids are paired with their words on purpose —
 		// asserting "e-2b7h" and "(closed)" separately passes even when they
@@ -1089,22 +1068,17 @@ func TestEpicDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		{"epiclist", []string{"open this box after those close", "e-fw2m (6/18)",
 			"夏キャンプ 2026 — 装備の棚卸しと積み方の確定 (closed)", "e-x0k9 (missing)"}},
 		// The reason input: it is the confirm step AND the audit trail.
-		{"epicreason", []string{"activate — who asked, and why", "ユーザー依頼", "⏎ apply"}},
-		// The deactivate gate, reachable only on the active box.
-		{"epicconfirm", []string{"box e-fw2m", "deactivate this box", "⏎ confirms"}},
-		// The new-box modal PROVES the inherited repo lands in a chip rather
-		// than silently on the box. "tomo/kyushu-trip" alone would NOT prove it:
-		// the cards behind the overlay carry that repo too, so the marker has to
-		// be the chip's own text.
-		{"epicnew", []string{"new box", "薪ストーブ導入", "repo tomo/kyushu-trip", "⏎ creates"}},
+		{"epicreason", []string{"shortlist → active — who asked, and why", "ユーザー依頼", "⏎ apply"}},
+		// The new-box modal says where the box goes and where its repos come from.
+		{"epicnew", []string{"new box", "薪ストーブ導入", "enters someday · its repos are the ones its tasks name", "⏎ creates"}},
 		// The close gate, on the ACTIVE box so one frame proves both halves the
 		// gate owes: furrow closes a box with open members at exit 0, and
 		// closing the active one vacates its repo slot in the same write.
 		// Every string here is BODY text — the status line repeats some of it,
 		// and an assertion the note alone satisfies pins nothing about the
 		// panel (found by review).
-		{"epicdone", []string{"box e-fw2m", "close this box", "12 still open under it",
-			"reads `reopen` once it is closed", "vacates its repo slot"}},
+		{"epicdone", []string{"box e-fw2m", "close this box — achieved", "12 still open under it",
+			"an open lane reopens it", "vacates its repo slot"}},
 		// The same gate on a box with a PARKED member: the count is furrow's
 		// open_members set, so the icebox member is named as parked and NOT
 		// folded into "still open" the way Total − Done (4) would (t-321c).
@@ -1113,15 +1087,11 @@ func TestEpicDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		// note reverted to Total − Done stayed green under the body strings
 		// alone (found by review).
 		{"epicdoneparked", []string{"box e-p3dx", "close this box", "3 still open under it",
-			"and 1 parked in a terminal lane other", "close e-p3dx — 1/5 done, 3 still open, 1 parked"}},
-		// The other verb on the same row, and the only frames that reach a
+			"and 1 parked in a terminal lane other", "close e-p3dx as achieved — 1/5 done, 3 still open, 1 parked"}},
+		// The way back, and the menu that offers it: the only frames that reach a
 		// CLOSED box at all — which takes the widened epic axis to find.
-		{"epicreopen", []string{"box e-2b7h", "reopen this box",
-			"choosing it again is a separate act"}},
-		// The menu on a closed box: the `closed` row reading its own state
-		// back, and the activate precondition that outranks every other.
-		{"epicshut", []string{"box e-2b7h", "closed", "yes — 2026-07-15",
-			"no — closed; reopen it first"}},
+		{"epicreopen", []string{"box e-2b7h", "achieved → someday — who asked, and why"}},
+		{"epicshut", []string{"box e-2b7h", "achieved — closed 2026-07-15", "no repo — its tasks give it one"}},
 		// The widened axis itself: the closed marker LEADING the row (it used to
 		// ride the suffix, where the title's ellipsis hid it), the scope line
 		// counting what the narrow population leaves out, and the note saying
@@ -1131,9 +1101,9 @@ func TestEpicDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		// The derived line on the waiting box (furrow #321), which the `epic`
 		// demo's rich box cannot carry: stuck and waiting are exclusive.
 		{"epicwaiting", []string{"box e-m8kd", "1/2 done · waiting until 2027-03-31 (t-w7ne)"}},
-		// The record half: the body stage carries the activation log
-		// furrow appends, the note input its typed paragraph.
-		{"epicbody", []string{"box e-fw2m", "body — the box's own record", "activated", "a append a paragraph · e $EDITOR · g/G ^u/^d page · esc back"}},
+		// The record half: the body stage carries the line furrow appends for
+		// a move, the note input its typed paragraph.
+		{"epicbody", []string{"box e-fw2m", "body — the box's own record", "shortlist → active — ", "a append a paragraph · e $EDITOR · g/G ^u/^d page · esc back"}},
 		{"epicbodybusy", []string{"box e-fw2m", "edit body e-fw2m — the last store-first write landed", "esc out, then r"}},
 		{"epicnote", []string{"box e-fw2m", "append note — one paragraph onto the box's record", "予約 3 件確定"}},
 	}
@@ -1156,12 +1126,12 @@ func scriptedEpicBoard() *board.Board {
 	return board.NewBoard(
 		[]*board.Task{{ID: "t-a", Title: "a", Status: "ready", Priority: 10, Repos: []string{"lab/lab"}}},
 		board.EpicInfo{ID: "e-one", Title: "最初の箱", Repos: []string{"lab/lab"}, Total: 1},
-		board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Active: true},
+		board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
 		// The closed box. It stays out of Epics(), so no test that walks the
 		// panel sees it — but Epic() resolves it, which is the only way the
-		// reopen gesture has anything to aim at.
+		// way back has anything to aim at.
 		board.EpicInfo{ID: "e-shut", Title: "閉じた箱", Repos: []string{"lab/lab"},
-			Closed: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
 	)
 }
 
@@ -1251,13 +1221,12 @@ func TestEpicCloseNotePutsThePreviousChipAfterTheDisclosure(t *testing.T) {
 	p.epicPrev = board.EpicPrevious{ID: "e-prev", Title: strings.Repeat("前の箱", 30)}
 	sliceOnEpicAxis(t, m, "e-one")
 	press(m, "m")
-	m.epic.menuIdx = int(epicFieldClosed)
 	// A live store's gate opens on a re-read (openCloseGate), which swaps
-	// the board: the flag goes on the board the ⏎ then reads.
-	if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
+	// the board: the lane goes on the board the ⏎ then reads.
+	if c := chooseLane(t, m, "achieved"); c != nil {
 		m.Update(c())
 	}
-	m.b.Epic("e-one").Active = true
+	m.b.Epic("e-one").Lane = board.FixtureEpicLane("active")
 	cmd := m.onEpicKey(keyMsg("enter"))
 	if cmd == nil {
 		t.Fatal("the close queued no write")
@@ -1277,19 +1246,58 @@ func TestEpicCloseNoteCarriesWhatTheStoreLeftOpen(t *testing.T) {
 	p.epicLeft = []board.EpicOpenMember{{ID: "t-a", Title: "a", Status: "ready"}}
 	sliceOnEpicAxis(t, m, "e-one")
 	press(m, "m")
-	m.epic.menuIdx = int(epicFieldClosed)
-	// A live store's gate opens on a re-read (openCloseGate); it lands here,
-	// so the ⏎ below is on a fresh gate.
-	if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-		m.Update(c())
-	}
-	cmd := m.onEpicKey(keyMsg("enter"))
+	cmd := closeThrough(t, m, "achieved")
 	if cmd == nil {
 		t.Fatal("the close queued no write")
 	}
 	m.onPersistDone(cmd().(persistDoneMsg))
 	if want := "epic done e-one · left open 1: t-a"; m.status != want {
 		t.Errorf("status = %q, want %q", m.status, want)
+	}
+}
+
+// A box in a closed lane can go to the other closed one. Nothing closes, and
+// furrow answers such a move without open_members: neither the gate nor the
+// landing note may speak of a close, or of a board furrow could not read.
+func TestAMoveBetweenClosedLanesIsNotWordedAsAClose(t *testing.T) {
+	m, _ := storeFirstModel(t)
+	m.sliceEpicAll = true
+	sliceOnEpicAxis(t, m, "e-shut")
+	press(m, "m")
+	if read := chooseLane(t, m, "dropped"); read != nil {
+		if said := ansiStrip(m.renderEpicConfirm(m.b.Epic("e-shut"), 72)) + m.status; strings.Contains(said, "close ") {
+			t.Errorf("the gate words a close while it reads: %s", said)
+		}
+		m.Update(read())
+	}
+	gate := ansiStrip(m.renderEpicConfirm(m.b.Epic("e-shut"), 72)) + m.status
+	if !strings.Contains(gate, "closes nothing") || strings.Contains(gate, "close this box") || strings.Contains(gate, "still open") {
+		t.Errorf("the gate words a close: %s", gate)
+	}
+	cmd := m.onEpicKey(keyMsg("enter"))
+	if cmd == nil {
+		t.Fatal("the move queued no write")
+	}
+	m.onPersistDone(cmd().(persistDoneMsg))
+	if want := "epic move e-shut dropped"; !strings.HasPrefix(m.status, want) || strings.Contains(m.status, "left open") {
+		t.Errorf("status = %q, want %q and no disclosure", m.status, want)
+	}
+}
+
+// A lane made a closed one under its boxes (epic.lanes.closed) leaves them
+// closed with no stamp, and furrow serves `closed: null`.
+func TestAClosedBoxWithNoStampShowsNoDay(t *testing.T) {
+	m := boardModel(t, 240, 50)
+	box := board.EpicInfo{ID: "e-x", Title: "箱", Lane: board.FixtureEpicLane("achieved")}
+	if got := ansiStrip(m.boxHead(&box)); got != "e-x 箱  closed" {
+		t.Errorf("head = %q", got)
+	}
+	if got := epicLaneCell(&box); got != "achieved — closed" {
+		t.Errorf("lane cell = %q", got)
+	}
+	box.ClosedAt = time.Date(2026, 7, 15, 3, 0, 0, 0, time.UTC)
+	if got := epicLaneCell(&box); got != "achieved — closed 2026-07-15" {
+		t.Errorf("lane cell = %q", got)
 	}
 }
 

@@ -7,7 +7,7 @@ The contract that ridge never imports furrow's Go packages, and why, is in
 [CLAUDE.md](CLAUDE.md); terms are canonical in [glossary.md](glossary.md).
 
 ```sh
-go run ./cmd/ridge            # start on the real furrow board (furrow v11.0.0+ on PATH — the contract job's pin in .github/workflows/build.yml is the floor)
+go run ./cmd/ridge            # start on the real furrow board (furrow v12.0.0+ on PATH — the contract job's pin in .github/workflows/build.yml is the floor)
 go run ./cmd/ridge -mock      # start on the built-in fixture (no furrow needed; its calendar is JST)
 go run ./cmd/ridge -dump      # emit one frame with no TTY (the fixture; -live for the real board)
 go run ./cmd/ridge -benchload # measure the real board's load latency and exit (read-only)
@@ -129,7 +129,8 @@ columns; this is narrowed to two):
 ### Peek — the detail pane
 
 `Space` opens it. Resolved two-way dependency lists (`blocked by` / `blocks`
-resolved to id, title and lane), the checklist, the body; a recurring task's
+resolved to id, title and lane), the checklist, the body; a start date, marked
+`(not yet)` while it keeps the task out of `furrow next`; a recurring task's
 rule and its series start (`⟳ repeats FREQ=… (since <day>)` — the two facts
 of `furrow show`'s `repeat:` line, the start as a day). `t` shows the
 transitive tree. `Enter` opens the **field edit
@@ -164,13 +165,12 @@ task dependencies, this answers "which box is each repo working out of right
 now" (why it is not a graph: glossary, "box overview"). `⏎` slices the board
 to that box (an `epic:<id>` slice term), `m` opens the box's overlay, `z`
 includes closed boxes, `^u/^d` page. The overlay's **body** row is the box's
-own record — the goal context and the activation log `furrow epic activate
---note` appends, which ridge writes and could not read (t-qqnn). It is a
-read stage over the raw lines (paged with `g`/`G` and `^u`/`^d`; a record
+own record — the goal context and the line `furrow epic move` appends for each
+move. It is a read stage over the raw lines (paged with `g`/`G` and `^u`/`^d`; a record
 runs to hundreds of rows) where `a` appends a paragraph (`furrow note` on the
 box) and `e` opens it in `$EDITOR` (`furrow edit`). `e` is refused while a
-store-first write of the overlay is in flight or unread, since `activate
---note` appends to this very record furrow-side; the buffer is the store's
+store-first write of the overlay is in flight or unread, since `epic move`
+appends to this very record furrow-side; the buffer is the store's
 record as of the keypress, not the loaded snapshot, and a save is refused —
 the typed text kept in a named file — when the record moved while the editor
 was open; a buffer left untouched writes nothing and re-reads the board.
@@ -178,10 +178,19 @@ Both apply optimistically, like a task's. Headless:
 `-demo epicbody` / `epicnote` / `epicbodybusy`; the close
 gate before its re-read lands: `-demo epicclosereading` / `epicclosebusy` /
 `epicclosefailed`. A box furrow reports **waiting** (furrow
-#321: no member open, a parked member's due still ahead) carries `⧗` on its row
-where a stuck box carries `!`, and its strip spells `waiting until <day>
+#321: nothing in it can be worked on now, and a date it waits for is still
+ahead) carries `⧗` on its row where a stuck box carries `!`, and its strip spells `waiting until <day>
 (<task>)`; the header counts the boxes waiting on other boxes and the boxes
-waiting until a due apart.
+waiting until a date apart.
+
+The overlay's **lane** row says where the box stands and moves it. `⏎` lists the
+board's epic lanes with what each does to a box. `⏎` on an open lane asks for the
+reason, then runs `furrow epic move`. `⏎` on a closed lane first shows which work
+the close would leave open, then runs `furrow epic done` for the done lane and
+`furrow epic move` for any other. A board names its own lanes, so ridge tells
+them apart by the roles in `furrow board --json`. A box's repos are the repos of
+its tasks, so no row edits them. Headless: `-demo epic` / `epiclane` /
+`epicreason` / `epicdone` / `epicreopen`.
 
 A filter, a slice or the revisit lens is not applied in this view — there
 are no task rows to mute — and the header names which is on. Headless:

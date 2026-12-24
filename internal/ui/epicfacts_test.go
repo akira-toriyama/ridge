@@ -23,8 +23,8 @@ func allDepStatesBoard(t *testing.T, w int) *Model {
 		[]*board.Task{{ID: "t-solo", Title: "箱の中の一枚", Status: "backlog", Priority: 10, Epic: "e-wait"}},
 		board.EpicInfo{
 			ID: "e-wait", Title: "待つ箱", Done: 2, Total: 9,
-			Active: true, Standing: true, Pinned: true, Stuck: true,
-			Repos: []string{"tomo/a", "tomo/b"}, Labels: []string{"refactor", "bug"},
+			Lane: board.FixtureEpicLane("active"), Stuck: true,
+			MemberRepos: []string{"tomo/a", "tomo/b"}, Labels: []string{"refactor", "bug"},
 			Meta:     map[string]string{"k2": "v", "k1": "v"},
 			Deps:     []string{"e-open", "e-stuck", "e-ghost", "e-closed", "e-miss", "e-sat"},
 			OpenDeps: []string{"e-open", "e-stuck", "e-ghost"},
@@ -32,7 +32,7 @@ func allDepStatesBoard(t *testing.T, w int) *Model {
 		board.EpicInfo{ID: "e-open", Title: "開いている箱", Done: 1, Total: 5},
 		board.EpicInfo{ID: "e-stuck", Title: "詰まった箱", Done: 1, Total: 4, Stuck: true},
 		board.EpicInfo{ID: "e-closed", Title: "閉じた箱", Done: 3, Total: 3,
-			Closed: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)},
 		board.EpicInfo{ID: "e-sat", Title: "満了した箱", Done: 2, Total: 6},
 	)
 	m := New(memstore.NewWith(b), Options{})
@@ -181,7 +181,7 @@ func TestTheTwoBoxFactSurfacesStateTheSameChipsInTheSameOrder(t *testing.T) {
 				m.boxes.sel = r.Key
 			}
 		}
-		const want = "2/9 done · active · standing · pinned · STUCK · " +
+		const want = "2/9 done · active · STUCK · " +
 			"repos tomo/a,tomo/b · labels refactor,bug · meta k1,k2"
 		if !strings.Contains(frame(m), want) {
 			t.Errorf("the strip must carry %q", want)
@@ -200,7 +200,7 @@ func TestTheTwoBoxFactSurfacesStateTheSameChipsInTheSameOrder(t *testing.T) {
 				m.sliceIdx = i
 			}
 		}
-		const want = "2/9 done · active · standing · pinned · STUCK · " +
+		const want = "2/9 done · active · STUCK · " +
 			"waits on 3 · repos tomo/a,tomo/b"
 		out := frame(m)
 		if !strings.Contains(out, want) {
@@ -233,7 +233,7 @@ func TestTheDepLineGatesDifferOnASettledBox(t *testing.T) {
 				Deps: []string{"e-sat", "e-closed"}},
 			board.EpicInfo{ID: "e-sat", Title: "満了した箱", Done: 2, Total: 6},
 			board.EpicInfo{ID: "e-closed", Title: "閉じた箱", Done: 3, Total: 3,
-				Closed: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)},
+				Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 3, 4, 0, 0, 0, 0, time.UTC)},
 		)
 	}
 
@@ -278,7 +278,7 @@ func waitingBoard(t *testing.T) *Model {
 	until := time.Date(2027, 3, 30, 15, 0, 0, 0, time.UTC)
 	b := board.NewBoard(
 		[]*board.Task{{ID: "t-cold", Title: "寝かせる一枚", Status: "icebox", Priority: 10, Epic: "e-wait", Due: until}},
-		board.EpicInfo{ID: "e-wait", Title: "熟成を待つ箱", Total: 1, Repos: []string{"tomo/a"},
+		board.EpicInfo{ID: "e-wait", Title: "熟成を待つ箱", Total: 1, MemberRepos: []string{"tomo/a"},
 			WaitUntil: until, WaitTask: "t-cold"},
 	)
 	m := New(memstore.NewWith(b), Options{})
@@ -308,8 +308,8 @@ func TestEverySurfaceSpellsWaitingUntilInTheBoardsCalendar(t *testing.T) {
 		if !strings.Contains(out, "0/1 "+glyphWaiting) {
 			t.Errorf("the row must carry the %s mark:\n%s", glyphWaiting, out)
 		}
-		if !strings.Contains(out, "1 waiting until a due") || strings.Contains(out, "waiting on boxes") {
-			t.Errorf("the header must count the box as waiting until a due, and nothing as waiting on boxes:\n%s", out)
+		if !strings.Contains(out, "1 waiting until a date") || strings.Contains(out, "waiting on boxes") {
+			t.Errorf("the header must count the box as waiting until a date, and nothing as waiting on boxes:\n%s", out)
 		}
 	})
 	t.Run("slice readout", func(t *testing.T) {
@@ -367,7 +367,7 @@ func TestEverySurfaceSpellsWaitingUntilInTheBoardsCalendar(t *testing.T) {
 			t.Errorf("the panel's note must keep the row's right end: %q", line)
 		}
 		// A closed box keeps its date whole: the title yields around it.
-		box.Closed = time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
+		box.Lane, box.ClosedAt = board.FixtureEpicLane("achieved"), time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)
 		m.sliceEpicAll = true
 		m.noteSliceAxis()
 		for i, r := range m.sliceRows() {
@@ -375,10 +375,10 @@ func TestEverySurfaceSpellsWaitingUntilInTheBoardsCalendar(t *testing.T) {
 				m.sliceIdx = i
 			}
 		}
-		if line := ansiStrip(m.statusLine()); !strings.Contains(line, "…  closed 2027-04-01  0/1 done · "+want) {
+		if line := ansiStrip(m.statusLine()); !strings.Contains(line, "…  closed 2027-04-01  0/1 done · achieved · "+want) {
 			t.Errorf("the closed date must stay whole beside the cut title: %q", line)
 		}
-		box.Closed = time.Time{}
+		box.Lane, box.ClosedAt = board.EpicLane{}, time.Time{}
 		m.sliceEpicAll = false
 		m.Update(tea.WindowSizeMsg{Width: 400, Height: 50})
 		if line := ansiStrip(m.statusLine()); !strings.Contains(line, long+"  0/1 done · "+want+" · repos tomo/a") {

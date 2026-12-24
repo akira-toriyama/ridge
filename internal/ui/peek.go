@@ -97,7 +97,7 @@ func (m *Model) peekContent(w int) string {
 			// furrow lints an open task under a closed box (epic-closed), and
 			// the --all read is what lets ridge say so instead of rendering it
 			// as an ordinary membership.
-			if !box.Closed.IsZero() {
+			if box.Lane.Closed {
 				label += " " + th.dim.Render("(closed)")
 			}
 		}
@@ -167,6 +167,9 @@ func (m *Model) peekContent(w int) string {
 	// calendar and the other in UTC put "due 09-02" and "created 09-01" on
 	// the same panel for one instant (measured at UTC+9).
 	stamps := []string{"updated " + ago(t.Updated), "created " + t.Created.In(board.Zone()).Format("2006-01-02")}
+	if start := m.startLine(t); start != "" {
+		b.WriteString(th.muted.Render(start) + "\n")
+	}
 	if !t.Due.IsZero() {
 		// The board's calendar (board.Zone), not UTC: an evening due renders
 		// one day early if it is formatted in the zone furrow stores it in.
@@ -181,7 +184,7 @@ func (m *Model) peekContent(w int) string {
 	if t.Repeat != "" {
 		// The rule as furrow stores it — a compiled RRULE, which is also what
 		// `furrow show` prints (there is no prose direction) — with the series
-		// start beside it, in `show`'s own wording. Under the due on purpose:
+		// first date beside it, in `show`'s own wording. Under the dates on purpose:
 		// the occurrence on the board IS the next one, and closing it is what
 		// writes the one after. wrapLines, not a bare line: the rule has no
 		// whitespace, and a bounded UNTIL rule is 40-odd cells on its own.

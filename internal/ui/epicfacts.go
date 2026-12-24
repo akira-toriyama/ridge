@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	lg "charm.land/lipgloss/v2"
+
 	"github.com/akira-toriyama/ridge/internal/board"
 )
 
@@ -39,7 +41,7 @@ import (
 // thing rather than inventing a reason.
 //
 // Two more readings of the same edge stay out. boxDepTag (boxboardview.go)
-// reads Closed without OpenDeps, because an inline row tag answers "is that
+// reads the dep's lane without OpenDeps, because an inline row tag answers "is that
 // box done" rather than "does this box still wait". And the peek's own-epic
 // line (peek.go) composes the same id/progress/title with STUCK as a SUFFIX
 // rather than an infix — it is describing the task's own box, not an edge.
@@ -73,7 +75,7 @@ func epicDepStateOf(de *board.EpicInfo, stillOpen bool) epicDepState {
 	switch {
 	case de == nil:
 		return epicDepMissing
-	case !de.Closed.IsZero():
+	case de.Lane.Closed:
 		return epicDepClosed
 	}
 	return epicDepSatisfied
@@ -97,7 +99,7 @@ func epicDepLabel(id string, de *board.EpicInfo, mark string) string {
 	return fmt.Sprintf("%s (%d/%d) %s", id, de.Done, de.Total, de.Title)
 }
 
-// boxWaiting is furrow's `⏳ waiting until <due> (<task>)` for a box, minus
+// boxWaiting is furrow's `⏳ waiting until <day> (<task>)` for a box, minus
 // the emoji (glyphWaiting says why) and dated to the board-calendar day like
 // every other date here; "" unless furrow reports the box waiting. Not a
 // warning: it is the box's settled state, so it carries no style of its own.
@@ -106,6 +108,41 @@ func boxWaiting(e *board.EpicInfo) string {
 		return ""
 	}
 	return "waiting until " + e.WaitUntil.In(board.Zone()).Format("2006-01-02") + " (" + e.WaitTask + ")"
+}
+
+// boxLaneMark is a box's lane as the one cell every row of boxes leads with. It
+// is drawn from the lane's role, since the names are the board's own, and it is
+// exclusive because a box is in one lane:
+//
+//	▶  the active lane
+//	v  a closed lane
+//	▷  an open lane with no role: one the board made up to say something the
+//	   roles do not, as the recommended `shortlist` does
+//	?  a lane the board does not configure
+//	   blank: the default lane and the standing one, where most boxes are
+//
+// ▷ and the blank are what tell `shortlist` from `someday` in a list; every
+// surface with room prints the name itself (boxLaneName).
+func (m *Model) boxLaneMark(l board.EpicLane) (string, lg.Style) {
+	switch {
+	case l.Closed:
+		return glyphDone, m.th.dim
+	case l.Active:
+		return glyphEpicActive, m.th.ok
+	case l.Default || l.Standing || l.Name == "":
+		return " ", m.th.dim
+	case m.b.EpicLane(l.Name) == nil:
+		return glyphUnknown, m.th.warn
+	}
+	return glyphEpicNamed, m.th.accent
+}
+
+// boxLaneName is the lane's own name, styled as its mark is.
+func (m *Model) boxLaneName(l board.EpicLane) string {
+	if mark, style := m.boxLaneMark(l); mark != " " {
+		return style.Render(l.Name)
+	}
+	return l.Name
 }
 
 // boxHead is a box's first line: the id chip, the title, and the closing date
@@ -120,10 +157,20 @@ func (m *Model) boxHead(e *board.EpicInfo) string {
 // title's tail alone and keeps the other two whole.
 func (m *Model) boxHeadParts(e *board.EpicInfo) (chip, title, closed string) {
 	chip, title = m.th.chipAlt.Render(e.ID), m.th.base.Render(e.Title)
-	if !e.Closed.IsZero() {
-		closed = m.th.dim.Render("  closed " + e.Closed.In(board.Zone()).Format("2006-01-02"))
+	if e.Lane.Closed {
+		closed = m.th.dim.Render("  " + closedOn(e))
 	}
 	return chip, title, closed
+}
+
+// closedOn is a closed box's state with the day it was closed on. A box has no
+// day when its lane was made a closed one under it (epic.lanes.closed): furrow
+// stamps a move, and none happened.
+func closedOn(e *board.EpicInfo) string {
+	if e.ClosedAt.IsZero() {
+		return "closed"
+	}
+	return "closed " + e.ClosedAt.In(board.Zone()).Format("2006-01-02")
 }
 
 // boxMeta is furrow's own words for a box, in the order both surfaces state
@@ -137,14 +184,8 @@ func (m *Model) boxHeadParts(e *board.EpicInfo) (chip, title, closed string) {
 func (m *Model) boxMeta(e *board.EpicInfo, full bool) []string {
 	th := m.th
 	meta := []string{fmt.Sprintf("%d/%d done", e.Done, e.Total)}
-	if e.Active {
-		meta = append(meta, th.ok.Render("active"))
-	}
-	if e.Standing {
-		meta = append(meta, "standing")
-	}
-	if e.Pinned {
-		meta = append(meta, "pinned")
+	if e.Lane.Name != "" {
+		meta = append(meta, m.boxLaneName(e.Lane))
 	}
 	if e.Stuck {
 		meta = append(meta, th.warn.Render("STUCK"))
@@ -157,12 +198,10 @@ func (m *Model) boxMeta(e *board.EpicInfo, full bool) []string {
 			meta = append(meta, fmt.Sprintf("waits on %d", n))
 		}
 	}
-	if len(e.Repos) > 0 {
-		// The one field that separates the reserved boxes: 99 of the real
-		// board's 133 open boxes are titled mandate / parking-lot / requests,
-		// one per repo (measured 2026-09-11), so for three quarters of the
-		// epic axis the repo is the only thing that tells two rows apart.
-		meta = append(meta, "repos "+strings.Join(e.Repos, ","))
+	if len(e.MemberRepos) > 0 {
+		// Where the box belongs, not what it uses (board.EpicInfo): a box whose
+		// tasks are all done still names its repo here.
+		meta = append(meta, "repos "+strings.Join(e.MemberRepos, ","))
 	}
 	if full {
 		if len(e.Labels) > 0 {

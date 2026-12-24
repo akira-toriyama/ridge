@@ -39,7 +39,7 @@ func cannedFurrow(t *testing.T, stdout string) *Store {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\ncat <<'JSON'\n"+stdout+"\nJSON\n"), 0o755); err != nil { //nolint:gosec // an executable stub is the point
 		t.Fatal(err)
 	}
-	return &Store{c: &furrowClient{bin: bin, dir: dir, timeout: 5 * time.Second}}
+	return &Store{b: board.NewBoard(nil), c: &furrowClient{bin: bin, dir: dir, timeout: 5 * time.Second}}
 }
 
 // The whole report, pinned by a canned reply: a v11 `rm --force --json`
@@ -94,12 +94,10 @@ func TestRmReplyIsHeldToTheCall(t *testing.T) {
 	}
 }
 
-// The box's active flag rides the report (`epics[0].active: true` on the
-// withdrawal of the active box — a v11 `epic rm --force --json`, furrow `v11`
-// ee510e4, ids renamed, the epic row narrowed to the keys read), and the
-// gate's slot warning reads it from there.
-func TestEpicRmReplyCarriesTheActiveFlag(t *testing.T) {
-	p := cannedFurrow(t, `{"assets":{"copied":[],"deleted":[],"kept":[]},"dry_run":true,"epics":[{"id":"e-x","title":"箱","active":true}],"force":true,"references":{"deps":[],"links":[],"members":[{"task":"t-a","epic":"e-x"}],"epic_deps":[],"followers":[],"successors":[]}}`)
+// The box's lane rides the report, and the gate's slot warning reads its role
+// from there.
+func TestEpicRmReplyCarriesTheLane(t *testing.T) {
+	p := cannedFurrow(t, `{"assets":{"copied":[],"deleted":[],"kept":[]},"dry_run":true,"epics":[{"id":"e-x","title":"箱","lane":"active"}],"force":true,"references":{"deps":[],"links":[],"members":[{"task":"t-a","epic":"e-x"}],"epic_deps":[],"followers":[],"successors":[]}}`)
 	rep, err := p.EpicRemove("e-x", board.RemoveOptions{Force: true})
 	if err != nil || rep.Epic == nil || !rep.Epic.Active || rep.Epic.Title != "箱" {
 		t.Errorf("report = %+v, %v — want the active box as furrow reported it", rep, err)

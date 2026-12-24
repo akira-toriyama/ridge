@@ -561,6 +561,11 @@ func fixtureTasks() []*board.Task {
 			Value:    3,
 			Effort:   1,
 			Repos:    []string{"tomo/kyushu-trip"},
+			// The one start date still ahead, on a series that has no due: the
+			// task is held back until then, and its rule counts from the start.
+			Start:        ts("2027-03-31T15:00:00Z"),
+			Repeat:       "FREQ=YEARLY",
+			RepeatAnchor: ts("2027-03-31T15:00:00Z"),
 			Checklist: []board.ChecklistItem{
 				{Text: "非常食の期限を全部確認して一覧化"},
 				{Text: "絆創膏・ポイズンリムーバー・虫刺され薬の補充"},
@@ -573,7 +578,7 @@ func fixtureTasks() []*board.Task {
 		{
 			ID:       "t-y4st",
 			Title:    "冬キャンプ構想 — 薪ストーブ導入の下調べ",
-			Status:   "icebox",
+			Status:   "backlog",
 			Priority: 5000,
 			Value:    2,
 			Effort:   3,
@@ -649,7 +654,8 @@ func fixtureTasks() []*board.Task {
 // WHOLE population, open and closed. Done/Total agree with the member lanes
 // above (fixture_test pins that per epic), and a closed box with no members
 // left is a shape furrow really produces: `archive` retires the done tasks and
-// the box then reports 0/0 (measured 2026-08-28).
+// the box then reports 0/0 and no repo (measured
+// 2026-08-28, the repo on v12).
 //
 // OpenDeps is hand-written the way Done/Total/Stuck are: all four arrive
 // DERIVED from furrow, and fixture_test pins that the hand-kept values agree
@@ -660,9 +666,8 @@ func fixtureTasks() []*board.Task {
 // (CLOSED — resolvable now that the read is --all, so the surface may say so),
 // and on e-x0k9 (an id no read serves, which keeps furrow's weaker
 // "(satisfied)" reachable beside the new "(closed)"). e-fw2m waits on one open
-// box, and e-9wtv is the stuck epic the warn glyph needs — PINNED, because
-// furrow reports stuck only on a box `next` reads (active or pinned; furrow
-// 332d064, in v11), and the active slot of its repo is e-fw2m's.
+// box, and e-9wtv is the stuck epic the warn glyph needs — ACTIVE, because
+// furrow reports stuck on active boxes alone.
 //
 // e-x0k9 sits in Deps and NOT in OpenDeps because that is what furrow does
 // with it: measured on v5.0.0 and again on a v11 build (da1de584), a box
@@ -674,81 +679,87 @@ func fixtureTasks() []*board.Task {
 // `epic-dep-missing` is in furrow's lint vocabulary at severity ERROR. Same
 // deal graph.go strikes staying cycle-safe over a board that has no cycles.
 //
-// The Repos/Active shape is load-bearing for the epic overlay, not decoration:
-//   - EXACTLY ONE box is Active (e-fw2m), because furrow allows at most one per
-//     repo and a fixture with two for tomo/kyushu-trip would be a board furrow
-//     cannot produce.
-//   - e-c4mt and e-9wtv share that repo while inactive, so "activating this
-//     clashes with the box that already holds the slot" has a site — the
-//     precondition line and the refusal it warns about are both unreachable
-//     headless without one.
-//   - e-p3dx's repo is FREE (tomo/joubisai holds no active box), so it is one
-//     `activate` lands on without first deactivating e-fw2m — e-7q1m shares
-//     that repo and that property. A box naming no repo cannot be activated at
-//     all (it would bypass the one-active-per-repo rule), so a fixture where
-//     every box was repo-less could only ever demo refusals.
+// Repos and MemberRepos arrive derived too, from the members' own repos, and
+// fixture_test pins them the same way: a box with no member has neither.
+//
+// The lanes are load-bearing for the epic overlay, not decoration:
+//   - TWO boxes are active (e-9wtv and e-fw2m) and both use tomo/kyushu-trip,
+//     which is the limit furrow's own default sets (EpicRules). One more would
+//     be a board furrow cannot produce.
+//   - e-c4mt uses that repo from outside the active lane, so "furrow would
+//     refuse to open this one" has a site — the precondition line and the
+//     refusal it warns about are both unreachable headless without one.
+//   - e-p3dx uses a FREE repo (tomo/joubisai has no active box), so a move into
+//     the active lane lands at once.
+//   - e-m8kd belongs to tomo/joubisai and uses no repo: its one unfinished
+//     member is shelved. The two sets differ on it alone.
+//   - e-c4mt sits in the lane with no role (shortlist) and e-m8kd in the one new
+//     boxes enter (someday): the pair only a name, or the row's mark, tells
+//     apart.
 //   - e-7q1m and e-3v8p are the board's DOMINANT shape rather than its
-//     exceptions: one reserved title in two repos, where the title identifies
-//     nothing. They are also the only rows that fit on one line, and the only
-//     ones whose repo chip renders (whole on e-7q1m, elided and dimmed on the
-//     closed e-3v8p).
-//   - e-p3dx carries Standing+Pinned, the mandate-shaped pair, so the two
-//     PERMANENT-channel rows have a non-default value to render somewhere.
+//     exceptions: a reserved box, titled <repo>/<name>, that holds no task and
+//     so has no repo of its own to show. The title is what names the repo.
+//   - The closed pair is one box in each closed lane: e-2b7h was finished,
+//     e-3v8p dropped.
 func fixtureEpics() []board.EpicInfo {
 	return []board.EpicInfo{
 		{
-			ID:       "e-fw2m",
-			Title:    "九州キャンプ旅 2026 — 行程・予約・装備（阿蘇→高千穂 3泊）",
-			Goal:     "阿蘇→高千穂 3泊の行程が確定し、予約と装備が揃っている",
-			Active:   true,
-			Repos:    []string{"tomo/kyushu-trip"},
-			Meta:     map[string]string{"origin": "2026-06 家族会議"},
-			Done:     6,
-			Total:    18,
-			Deps:     []string{"e-p3dx"},
-			OpenDeps: []string{"e-p3dx"},
-			// The one box with a RECORD — the goal context and the activation
-			// log furrow appends on `epic activate --note` — so the overlay's
+			ID:          "e-fw2m",
+			Title:       "九州キャンプ旅 2026 — 行程・予約・装備（阿蘇→高千穂 3泊）",
+			Lane:        board.FixtureEpicLane("active"),
+			Repos:       []string{"tomo/kyushu-trip"},
+			MemberRepos: []string{"tomo/kyushu-trip"},
+			Goal:        "阿蘇→高千穂 3泊の行程が確定し、予約と装備が揃っている",
+			Meta:        map[string]string{"origin": "2026-06 家族会議"},
+			Done:        6,
+			Total:       18,
+			Deps:        []string{"e-p3dx"},
+			OpenDeps:    []string{"e-p3dx"},
+			// The one box with a RECORD — the goal context and the line furrow
+			// appends for a move (`epic move --note`) — so the overlay's
 			// body stage has a fixture site (the other boxes read `—`).
 			Updated: ts("2026-08-09T09:30:00Z"),
 			Body: "# 九州キャンプ旅 2026\n\n2026-06 の家族会議で決定。阿蘇→高千穂の 3 泊、雨天代替を先に押さえる。\n\n" +
-				"2026-07-16 09:12 activated — 家族会議の翌週。予約の締切が先に来るので装備より行程を先に。\n\n" +
+				"2026-07-16 09:12 shortlist → active — 家族会議の翌週。予約の締切が先に来るので装備より行程を先に。\n\n" +
 				"2026-08-09 追記: 予約 3 件確定。装備は積載図（[[t-9sa6]]）待ち。次の一手は車載レイアウト案の 2 案目から。",
 		},
 		{
-			ID:       "e-p3dx",
-			Title:    "常備菜ライン 2026 夏→秋 — 平日を回しつつキャンプへ供給する",
-			Goal:     "平日の作り置きが週2回で回り、キャンプ前の仕込みに転用できている",
-			Standing: true,
-			Pinned:   true,
-			Repos:    []string{"tomo/joubisai"},
-			Labels:   []string{"bento"},
-			Done:     1,
-			Total:    5,
+			ID:          "e-p3dx",
+			Title:       "常備菜ライン 2026 夏→秋 — 平日を回しつつキャンプへ供給する",
+			Lane:        board.FixtureEpicLane("standing"),
+			Repos:       []string{"tomo/joubisai"},
+			MemberRepos: []string{"tomo/joubisai"},
+			Goal:        "平日の作り置きが週2回で回り、キャンプ前の仕込みに転用できている",
+			Labels:      []string{"bento"},
+			Done:        1,
+			Total:       5,
 		},
 		{
-			ID:     "e-9wtv",
-			Title:  "夏休み自由研究 — 火起こしと星の観察記録",
-			Repos:  []string{"tomo/kyushu-trip"},
-			Pinned: true,
-			Done:   0,
-			Total:  2,
-			Stuck:  true,
+			ID:          "e-9wtv",
+			Title:       "夏休み自由研究 — 火起こしと星の観察記録",
+			Lane:        board.FixtureEpicLane("active"),
+			Repos:       []string{"tomo/kyushu-trip"},
+			MemberRepos: []string{"tomo/kyushu-trip"},
+			Done:        0,
+			Total:       2,
+			Stuck:       true,
 		},
 		{
 			// The overlay's one fully-populated box: every editable row has a
-			// value AND `active` reads "slot held by e-fw2m", so a single menu
-			// frame proves the row layout and the activate precondition at once.
-			ID:       "e-c4mt",
-			Title:    "冬キャンプ 2026-27 — 薪ストーブ泊まで",
-			Goal:     "薪ストーブで一泊できる装備と練習が揃っている",
-			Repos:    []string{"tomo/kyushu-trip"},
-			Labels:   []string{"gear"},
-			Meta:     map[string]string{"origin": "夏の反省", "season": "2026-27"},
-			Done:     0,
-			Total:    1,
-			Deps:     []string{"e-fw2m", "e-2b7h", "e-x0k9"},
-			OpenDeps: []string{"e-fw2m"},
+			// value AND its repo is at the limit of active boxes, so one frame
+			// each proves the row layout and the active lane's precondition.
+			ID:          "e-c4mt",
+			Title:       "冬キャンプ 2026-27 — 薪ストーブ泊まで",
+			Lane:        board.FixtureEpicLane("shortlist"),
+			Repos:       []string{"tomo/kyushu-trip"},
+			MemberRepos: []string{"tomo/kyushu-trip"},
+			Goal:        "薪ストーブで一泊できる装備と練習が揃っている",
+			Labels:      []string{"gear"},
+			Meta:        map[string]string{"origin": "夏の反省", "season": "2026-27"},
+			Done:        0,
+			Total:       1,
+			Deps:        []string{"e-fw2m", "e-2b7h", "e-x0k9"},
+			OpenDeps:    []string{"e-fw2m"},
 		},
 		{
 			// The WAITING box (furrow #321): no member open and its parked
@@ -757,55 +768,48 @@ func fixtureEpics() []board.EpicInfo {
 			// hand-written like Done/Total/Stuck, and fixture_test pins them
 			// to the member. Exclusive with stuck by furrow's rule, so this is
 			// the ⧗ marker's only fixture site as e-9wtv is the STUCK one's.
-			ID:        "e-m8kd",
-			Title:     "冬の味噌仕込み 2026 — 熟成待ち（天地返しまで触らない）",
-			Goal:      "秋に樽を開けて味見できている",
-			Repos:     []string{"tomo/joubisai"},
-			Done:      1,
-			Total:     2,
-			WaitUntil: ts("2027-03-31T14:59:59Z"),
-			WaitTask:  "t-w7ne",
+			ID:          "e-m8kd",
+			Title:       "冬の味噌仕込み 2026 — 熟成待ち（天地返しまで触らない）",
+			Lane:        board.FixtureEpicLane("someday"),
+			MemberRepos: []string{"tomo/joubisai"},
+			Goal:        "秋に樽を開けて味見できている",
+			Done:        1,
+			Total:       2,
+			WaitUntil:   ts("2027-03-31T14:59:59Z"),
+			WaitTask:    "t-w7ne",
 		},
 		{
 			// The board's DOMINANT row shape, which every other box here is
-			// the exception to: a reserved box carries the same short title in
-			// every repo (the real board is 99 of 134 open boxes titled
-			// mandate / parking-lot / requests, one per repo, 2026-09-13), so
-			// its title identifies nothing and its row has cells to spare.
-			// Without one the fixture has no row that fits on ONE line either,
-			// and the panel's wrap arithmetic was pinned only by rows that all
-			// wrapped.
-			// 0/0 for the same reason the closed box reports it: no member
-			// task on this board belongs to it, and the fixture's declared
-			// progress has to equal what its members measure.
+			// the exception to: a reserved box, titled <repo>/<name> (105
+			// of the real board's 147 open boxes, 2026-12-24), 59 of them
+			// holding no task at that moment. Without one the fixture has no
+			// row that fits on ONE line either, and the panel's wrap
+			// arithmetic was pinned only by rows that all wrapped.
 			ID:    "e-7q1m",
-			Title: "parking-lot",
-			Repos: []string{"tomo/joubisai"},
+			Title: "joubisai/parking-lot",
+			Lane:  board.FixtureEpicLane("standing"),
 		},
 		{
-			// The same reserved title as e-7q1m in a DIFFERENT repo — the real
-			// board's shape, where a reserved name says nothing and the repo
-			// says everything — and closed, so one frame carries both states
-			// the repo chip can be in and neither had a headless producer:
-			// ELIDED (kyushu-trip is 11 cells and the row has 10 left) and
-			// DIMMED (a closed row recedes whole, repo included).
-			ID:     "e-3v8p",
-			Title:  "parking-lot",
-			Repos:  []string{"tomo/kyushu-trip"},
-			Closed: ts("2026-06-30T11:05:00Z"),
+			// A reserved box again, dropped with its repo: the closed row that
+			// recedes whole, and the one box in the closed lane `epic done` does
+			// not write.
+			ID:       "e-3v8p",
+			Title:    "kyushu-trip/parking-lot",
+			Lane:     board.FixtureEpicLane("dropped"),
+			ClosedAt: ts("2026-06-30T11:05:00Z"),
 		},
 		{
 			// The closed box the REST of the board points at: it is what
-			// `epic reopen` has to aim at, what the closed-scope surfaces have
+			// a move out of a closed lane has to aim at, what the closed-scope surfaces have
 			// to show, and what makes e-c4mt's wait on it resolvable instead
 			// of a bare id. Its members were archived with it, which is why a
 			// finished box reports 0/0.
-			ID:     "e-2b7h",
-			Title:  "夏キャンプ 2026 — 装備の棚卸しと積み方の確定",
-			Goal:   "夏装備一式が積載図つきで確定している",
-			Repos:  []string{"tomo/kyushu-trip"},
-			Labels: []string{"gear"},
-			Closed: ts("2026-07-15T09:12:07Z"),
+			ID:       "e-2b7h",
+			Title:    "夏キャンプ 2026 — 装備の棚卸しと積み方の確定",
+			Lane:     board.FixtureEpicLane("achieved"),
+			Goal:     "夏装備一式が積載図つきで確定している",
+			Labels:   []string{"gear"},
+			ClosedAt: ts("2026-07-15T09:12:07Z"),
 		},
 	}
 }

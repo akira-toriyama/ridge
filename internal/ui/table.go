@@ -287,7 +287,7 @@ func (m *Model) renderTable() string {
 			// Same reason as the card chip: a closed box resolves now, so the
 			// column would otherwise render a membership furrow lints exactly
 			// like a live one. The marker leads so it survives truncation.
-			if !e.Closed.IsZero() {
+			if e.Lane.Closed {
 				epic = glyphDone + " " + epic
 			}
 		}

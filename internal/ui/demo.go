@@ -238,7 +238,7 @@ func (m *Model) demoState(kind string) error {
 		// the row states the precondition furrow would answer with exit 2
 		// (`— needs a due first`). The menu is not a mid-keystroke state and
 		// has no demo of its own; the precondition rows are what a still
-		// frame proves here, as `epicconfirm` does for the active row.
+		// frame proves here.
 		subj, err := m.demoTask("editnodue", "open with no due", func(t *board.Task) bool {
 			return t.Due.IsZero() && t.Closed.IsZero()
 		})
@@ -501,11 +501,8 @@ func (m *Model) demoState(kind string) error {
 
 	case "epic":
 		// The overlay's menu on the one fully-populated box (demoRichBox;
-		// e-c4mt on the fixture), cursor parked on `active` — so the frame
-		// proves every row's value AND the activate precondition ("slot held
-		// by e-fw2m"), which is what stops furrow's
-		// exit 2 from being the user's first news of the one-active-per-repo
-		// rule. `-table -demo epic` composes, which is the frame that covers the
+		// e-c4mt on the fixture), cursor parked on `lane` — so the frame
+		// proves every row's value. `-table -demo epic` composes, which is the frame that covers the
 		// overlay over the table view — a modal that owns the keyboard must be
 		// visible in both, and it was not.
 		box, err := m.demoRichBox("epic")
@@ -515,7 +512,21 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epic", box.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldActive)
+		m.epic.menuIdx = int(epicFieldLane)
+
+	case "epiclane":
+		// The lane list on the same box: every lane of the board with its mark
+		// and its role, the box's own one ticked, and on the active lane the
+		// repo's limit in place of the role — which is what stops furrow's
+		// exit 2 from being the user's first news of it.
+		box, err := m.demoRichBox("epiclane")
+		if err != nil {
+			return err
+		}
+		if err := m.demoEpicPanel("epiclane", box.ID); err != nil {
+			return err
+		}
+		m.demoOpenLanes()
 
 	case "epiclist":
 		// The deps sub-editor, all three resolutions in one frame: the
@@ -537,9 +548,10 @@ func (m *Model) demoState(kind string) error {
 		}
 
 	case "epicreason":
-		// The activate input. It is the confirm step AND the collection of
-		// furrow's --note, which is appended to the box's body as the
-		// activation record — a stage that exists only between two keystrokes.
+		// The reason input of a move into the active lane. It is the confirm
+		// step AND the collection of furrow's --note, which ends the line the
+		// move leaves in the box's body — a stage that exists only between two
+		// keystrokes.
 		box, err := m.demoRichBox("epicreason")
 		if err != nil {
 			return err
@@ -547,30 +559,14 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epicreason", box.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldActive)
-		if c := m.openEpicField(epicFieldActive, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
+		if err := m.demoMoveTo("epicreason", func(l board.EpicLane) bool { return l.Active }); err != nil {
+			return err
 		}
 		m.epic.input.SetValue("ユーザー依頼: 冬支度を先に回す")
 
-	case "epicconfirm":
-		// The deactivate gate, reachable only on the ACTIVE box.
-		active, err := m.demoActiveBox("epicconfirm")
-		if err != nil {
-			return err
-		}
-		if err := m.demoEpicPanel("epicconfirm", active.ID); err != nil {
-			return err
-		}
-		m.epic.menuIdx = int(epicFieldActive)
-		if c := m.openEpicField(epicFieldActive, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
-		}
-
 	case "epicshut":
-		// The MENU on a closed box — the only frame where the `closed` row
-		// reads its own state back. Without it the row could say "no — open"
-		// on a box whose ⏎ reopens, and nothing would catch it.
+		// The MENU on a closed box — the only frame where the lane row says
+		// when the box was closed.
 		closed, err := m.demoClosedBox("epicshut")
 		if err != nil {
 			return err
@@ -579,10 +575,10 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epicshut", closed.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldClosed)
+		m.epic.menuIdx = int(epicFieldLane)
 
 	case "epicdone":
-		// The close gate on the ACTIVE box, which is also the one with the
+		// The close gate on an ACTIVE box, which is also the one with the
 		// most work still under it. furrow closes such a box at exit 0, so
 		// this frame is the only warning there is — and closing the active box
 		// vacates its repo slot in the same write, which is the other half the
@@ -594,9 +590,8 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epicdone", active.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldClosed)
-		if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
+		if err := m.demoMoveTo("epicdone", func(l board.EpicLane) bool { return l.Done }); err != nil {
+			return err
 		}
 
 	case "epicclosereading", "epicclosebusy", "epicclosefailed":
@@ -612,9 +607,8 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel(kind, active.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldClosed)
-		if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
+		if err := m.demoMoveTo(kind, func(l board.EpicLane) bool { return l.Done }); err != nil {
+			return err
 		}
 		m.epic.closeFresh = false
 		m.epic.closeNote = map[string]string{
@@ -636,9 +630,8 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epicdoneparked", box.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldClosed)
-		if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
+		if err := m.demoMoveTo("epicdoneparked", func(l board.EpicLane) bool { return l.Done }); err != nil {
+			return err
 		}
 
 	case "epicwaiting":
@@ -781,7 +774,7 @@ func (m *Model) demoState(kind string) error {
 
 	case "epicdoneleft":
 		// The close's landing note — the disclosure of what the close left
-		// open, then the previous-active chip (commitEpicConfirm's order,
+		// open, then the previous-active chip (epicMove's order,
 		// so a long chip title is what the floor costs). The fixture's
 		// close cannot land it (the store answers nothing), so the note is
 		// canned from the board's own ids, every member recurring — the
@@ -809,9 +802,9 @@ func (m *Model) demoState(kind string) error {
 		m.note("epic done %s · %s · previous: %s %s", boxes[0].ID, leftOpenLine(left), boxes[1].ID, strings.Repeat("前の箱", 30))
 
 	case "epicreopen":
-		// The same row on the CLOSED box, which is the other verb and the
-		// other wording. Reaching it needs the widened scope, which is the
-		// point: without it the box `reopen` targets is not on any list.
+		// The way back: a move out of a closed lane, on the reason input.
+		// Reaching it needs the widened scope, which is the
+		// point: without it the closed box is not on any list.
 		closed, err := m.demoClosedBox("epicreopen")
 		if err != nil {
 			return err
@@ -820,9 +813,8 @@ func (m *Model) demoState(kind string) error {
 		if err := m.demoEpicPanel("epicreopen", closed.ID); err != nil {
 			return err
 		}
-		m.epic.menuIdx = int(epicFieldClosed)
-		if c := m.openEpicField(epicFieldClosed, m.b.Epic(m.epic.id)); c != nil {
-			_ = c
+		if err := m.demoMoveTo("epicreopen", func(l board.EpicLane) bool { return l.Default }); err != nil {
+			return err
 		}
 
 	case "slicecut":
@@ -882,20 +874,8 @@ func (m *Model) demoState(kind string) error {
 		}
 
 	case "epicnew":
-		// The new-box modal under a typed repo: filter, so the frame PROVES
-		// the inheritance: the filter's repo lands in the chip, not silently
-		// on the box. The filter, not a repo slice — `A` only answers on the
-		// epic axis and the axis switch clears a repo-axis pick, so a typed
-		// repo: is the one form that can still be in force when `A` fires.
-		// Without a repo a new box cannot be activated at all, which is why
-		// this one is worth a frame of its own.
-		repo, err := m.demoRepo("epicnew")
-		if err != nil {
-			return err
-		}
-		m.ti.SetValue("repo:" + repo)
-		m.applyFilter("repo:" + repo)
-		m.relayout()
+		// The new-box modal, with the line that says which lane the box enters
+		// and where its repos will come from.
 		m.toggleSlice()
 		m.sliceField = sliceEpic
 		// Fed through the panel's own key handler, not enterEpicNew directly:
@@ -934,8 +914,8 @@ func (m *Model) demoState(kind string) error {
 		// The row's group is its first repo, or the no-repo group packBoxes
 		// files a repo-less box under.
 		repo := boxNoRepo
-		if len(closed.Repos) > 0 {
-			repo = closed.Repos[0]
+		if len(closed.MemberRepos) > 0 {
+			repo = closed.MemberRepos[0]
 		}
 		key := boxKey(repo, closed.ID)
 		if l.Row(key) == nil {
@@ -957,8 +937,8 @@ func (m *Model) demoState(kind string) error {
 		l := m.buildBoxes()
 		m.boxes.lay = l
 		repo := boxNoRepo
-		if len(box.Repos) > 0 {
-			repo = box.Repos[0]
+		if len(box.MemberRepos) > 0 {
+			repo = box.MemberRepos[0]
 		}
 		key := boxKey(repo, box.ID)
 		if l.Row(key) == nil {
@@ -1256,7 +1236,7 @@ func (m *Model) demoState(kind string) error {
 		// the fixture breaks 21 tests (t-38fm).
 		tasks := append(append([]*board.Task(nil), m.b.Tasks()...),
 			&board.Task{ID: "t-unlaned", Title: "lane removed from furrow's config", Status: "archived", Priority: 10})
-		m.b = board.NewStoreBoard(m.b.Lanes(), tasks, m.b.EpicsAll(), m.b.Writable(), m.b.SchemaState())
+		m.b = board.NewStoreBoard(m.b.Lanes(), tasks, m.b.EpicRules(), m.b.EpicsAll(), m.b.Writable(), m.b.SchemaState())
 		m.recompute()
 		m.noteLoad(false, 0)
 
@@ -1313,7 +1293,7 @@ func (m *Model) demoState(kind string) error {
 			next.Priority = 10
 		}
 		tasks := append(append([]*board.Task(nil), m.b.Tasks()...), &next)
-		m.b = board.NewStoreBoard(m.b.Lanes(), tasks, m.b.EpicsAll(), m.b.Writable(), m.b.SchemaState())
+		m.b = board.NewStoreBoard(m.b.Lanes(), tasks, m.b.EpicRules(), m.b.EpicsAll(), m.b.Writable(), m.b.SchemaState())
 		m.recompute()
 		m.selectID(subj.ID, true)
 		if err := m.b.Close(subj.ID); err != nil {
@@ -1552,34 +1532,59 @@ func (m *Model) demoEpicDepsTask(demo string) (*board.Task, error) {
 }
 
 // demoRichBox is the populated inactive box the epic overlay's menu is worth
-// a frame on: a goal, a wait on an open box, and a repo slot some active box
-// already holds, so the `active` row has a precondition to state.
+// a frame on: a goal, a wait on an open box, and a repo already at its limit of
+// active boxes, so the active lane has a precondition to state.
 func (m *Model) demoRichBox(demo string) (board.EpicInfo, error) {
-	return m.demoBox(demo, "is an open, inactive box with a goal, a wait on an open box, and a repo slot the active box holds", func(e board.EpicInfo) bool {
-		return !e.Active && e.Closed.IsZero() && e.Goal != "" && len(e.OpenDeps) > 0 && m.b.ActiveHolder(e.ID) != ""
+	return m.demoBox(demo, "is an open, inactive box with a goal, a wait on an open box, and a repo at its limit of active boxes", func(e board.EpicInfo) bool {
+		repo, _ := m.b.ActiveClash(e.ID)
+		return !e.Lane.Active && !e.Lane.Closed && e.Goal != "" && len(e.OpenDeps) > 0 && repo != ""
 	})
 }
 
-// demoActiveBox is the board's active box — the only one deactivate and the
-// close gate's "vacates its repo slot" clause are reachable on.
+// demoActiveBox is the active box the close gate has the most to say on — the
+// first one carrying a goal — and the first active box at all when none does.
 func (m *Model) demoActiveBox(demo string) (board.EpicInfo, error) {
-	return m.demoBox(demo, "is active", func(e board.EpicInfo) bool { return e.Active })
+	for _, e := range m.b.EpicsAll() {
+		if e.Lane.Active && e.Goal != "" {
+			return e, nil
+		}
+	}
+	return m.demoBox(demo, "is active", func(e board.EpicInfo) bool { return e.Lane.Active })
+}
+
+// demoOpenLanes opens the lane list of the box under edit.
+func (m *Model) demoOpenLanes() {
+	m.epic.menuIdx = int(epicFieldLane)
+	_ = m.openEpicField(epicFieldLane, m.b.Epic(m.epic.id))
+}
+
+// demoMoveTo picks a lane by its role from that list, as ⏎ on its row does: the
+// overlay is left on the reason input or the close gate.
+func (m *Model) demoMoveTo(demo string, role func(board.EpicLane) bool) error {
+	m.demoOpenLanes()
+	for i, l := range m.b.EpicLanes() {
+		if role(l) {
+			m.epic.listIdx = i
+			_ = m.epicLaneSelect(m.b.Epic(m.epic.id), l.Name)
+			return nil
+		}
+	}
+	return fmt.Errorf("demo %s: this board has no such epic lane", demo)
 }
 
 // demoParkedBox is an open box with a member parked in a terminal lane other
-// than done — the shape on which the close gate's count and Total − Done
-// disagree.
+// than done, and one still open — the shape on which the close gate's count and
+// Total − Done disagree and neither is zero.
 func (m *Model) demoParkedBox(demo string) (board.EpicInfo, error) {
-	return m.demoBox(demo, "is an open box with a member parked in a terminal lane other than done", func(e board.EpicInfo) bool {
-		return e.Closed.IsZero() && len(m.b.ParkedMembers(e.ID)) > 0
+	return m.demoBox(demo, "is an open box with one member open and one parked in a terminal lane other than done", func(e board.EpicInfo) bool {
+		return !e.Lane.Closed && len(m.b.ParkedMembers(e.ID)) > 0 && len(m.b.OpenMembers(e.ID)) > 0
 	})
 }
 
-// demoWaitingBox is the open box furrow reports waiting — no member open, a
-// parked member's due ahead — the ⧗ marker's subject.
+// demoWaitingBox is the open box furrow reports waiting — the ⧗ marker's subject.
 func (m *Model) demoWaitingBox(demo string) (board.EpicInfo, error) {
-	return m.demoBox(demo, "is an open box parked until a due (furrow's waiting)", func(e board.EpicInfo) bool {
-		return e.Closed.IsZero() && !e.WaitUntil.IsZero()
+	return m.demoBox(demo, "is an open box waiting until a date (furrow's waiting)", func(e board.EpicInfo) bool {
+		return !e.Lane.Closed && !e.WaitUntil.IsZero()
 	})
 }
 
@@ -1625,7 +1630,7 @@ func (m *Model) demoRmBox(demo string) (board.EpicInfo, error) {
 		if err != nil || rep.References.Empty() {
 			continue
 		}
-		if e.Active {
+		if e.Lane.Active {
 			return e, nil
 		}
 		if first == nil {
@@ -1642,16 +1647,16 @@ func (m *Model) demoRmBox(demo string) (board.EpicInfo, error) {
 // stage's subject; a box without one shows only the "no record yet" line.
 func (m *Model) demoRecordBox(demo string) (board.EpicInfo, error) {
 	return m.demoBox(demo, "is an open box that carries a record (a body)", func(e board.EpicInfo) bool {
-		return e.Closed.IsZero() && strings.TrimSpace(e.Body) != ""
+		return !e.Lane.Closed && strings.TrimSpace(e.Body) != ""
 	})
 }
 
 // demoClosedBox is the closed box the overlay has the most to show on — the
 // first one carrying a goal, so the menu's goal row is not blank — and the
 // first closed box at all when none does (a board whose only finished boxes
-// are reserved ones still has a reopen frame).
+// are reserved ones still has a way-back frame).
 func (m *Model) demoClosedBox(demo string) (board.EpicInfo, error) {
-	closed := func(e board.EpicInfo) bool { return !e.Closed.IsZero() }
+	closed := func(e board.EpicInfo) bool { return e.Lane.Closed }
 	for _, e := range m.b.EpicsAll() {
 		if closed(e) && e.Goal != "" {
 			return e, nil
@@ -1664,12 +1669,6 @@ func (m *Model) demoClosedBox(demo string) (board.EpicInfo, error) {
 // order) — the context the slice and the add modal inherit.
 func (m *Model) demoLabel(demo string) (string, error) {
 	return demoMostCommon(demo, "carries a label", m.b.Tasks(), func(t *board.Task) []string { return t.Labels })
-}
-
-// demoRepo is the repo the most tasks carry (ties: the first in repo order),
-// so a new box filed under it can actually be activated.
-func (m *Model) demoRepo(demo string) (string, error) {
-	return demoMostCommon(demo, "carries a repo", m.b.Tasks(), func(t *board.Task) []string { return t.Repos })
 }
 
 func demoMostCommon(demo, need string, tasks []*board.Task, of func(*board.Task) []string) (string, error) {

@@ -34,11 +34,12 @@ type RemovedTask struct {
 	ID     string
 	Title  string
 	Repeat string
+	Start  time.Time
 	Due    time.Time
 }
 
-// RemovedEpic is `epic rm`'s target as it was — Active as furrow reported
-// it at the read, because withdrawing the active box vacates its repo slot
+// RemovedEpic is `epic rm`'s target as it was — Active is the role of the lane
+// furrow reported it in at the read, because withdrawing the active box vacates its repo slot
 // and furrow says nothing about that (exit 0, empty stderr; measured on dev
 // 2026-09-27): the gate's one warning reads this, never the board, which
 // may be minutes staler than the report.

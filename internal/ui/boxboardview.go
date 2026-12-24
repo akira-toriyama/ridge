@@ -95,7 +95,7 @@ func (m *Model) boxTitleBar(l *boxLayout) string {
 		fmt.Sprintf("%d repos · %d rows", len(l.Groups), len(l.Rows)), "⟨BOXES⟩")
 }
 
-// boxHeader states the scope and the four counts the overview exists to
+// boxHeader states the scope and the counts the overview exists to
 // produce. Every one is furrow's own verdict summed, never recomputed from
 // member tasks: doing that here would be the front-end logic this repo exists
 // not to have, and it would disagree with the rows the same frame drew.
@@ -108,7 +108,8 @@ func (m *Model) boxHeader(l *boxLayout, clipped bool) string {
 	left := th.peekHdr.Render("boxes by repo") + th.dim.Render("  ·  scope ") +
 		th.chipAlt.Render(scope)
 
-	active, stuck, waitDeps, waitDue, closed, done, total := 0, 0, 0, 0, 0, 0, 0
+	stuck, waitDeps, waitDue, done, total := 0, 0, 0, 0, 0
+	inLane := map[string]int{}
 	seen := map[string]bool{}
 	for _, g := range l.Groups {
 		for _, e := range g.Boxes {
@@ -116,9 +117,11 @@ func (m *Model) boxHeader(l *boxLayout, clipped bool) string {
 				continue // a two-repo box is placed twice; counted once
 			}
 			seen[e.ID] = true
-			if e.Active {
-				active++
+			lane := e.Lane.Name
+			if m.b.EpicLane(lane) == nil {
+				lane = ""
 			}
+			inLane[lane]++
 			if e.Stuck {
 				stuck++
 			}
@@ -128,32 +131,39 @@ func (m *Model) boxHeader(l *boxLayout, clipped bool) string {
 			if !e.WaitUntil.IsZero() {
 				waitDue++
 			}
-			if !e.Closed.IsZero() {
-				closed++
-			}
 			done += e.Done
 			total += e.Total
 		}
 	}
 	bits := []string{
 		fmt.Sprintf("%d boxes", len(seen)),
-		th.ok.Render(fmt.Sprintf("%d active", active)),
-		fmt.Sprintf("%d/%d tasks done", done, total),
 	}
+	// One count per lane, in the board's order and led by the mark the rows
+	// draw, so the line is also the legend that names each mark. The active
+	// lane is counted at zero too: no box open for work is worth a word.
+	for _, l := range m.b.EpicLanes() {
+		n := inLane[l.Name]
+		if n == 0 && !l.Active {
+			continue
+		}
+		mark, style := m.boxLaneMark(l)
+		bits = append(bits, style.Render(strings.TrimSpace(fmt.Sprintf("%s %d %s", mark, n, l.Name))))
+	}
+	if n := inLane[""]; n > 0 {
+		bits = append(bits, th.warn.Render(fmt.Sprintf("%s %d in a lane this board does not name", glyphUnknown, n)))
+	}
+	bits = append(bits, fmt.Sprintf("%d/%d tasks done", done, total))
 	// Two waits, told apart in words: a box waiting ON other boxes (furrow's
-	// open_deps, the row's →N) and a box waiting UNTIL a parked member's due
-	// (furrow's waiting {until, task}, the row's ⧗).
+	// open_deps, the row's →N) and a box waiting UNTIL a date one of its tasks
+	// carries (furrow's waiting {until, task}, the row's ⧗).
 	if waitDeps > 0 {
 		bits = append(bits, fmt.Sprintf("%d waiting on boxes", waitDeps))
 	}
 	if waitDue > 0 {
-		bits = append(bits, fmt.Sprintf("%d waiting until a due", waitDue))
+		bits = append(bits, fmt.Sprintf("%d waiting until a date", waitDue))
 	}
 	if stuck > 0 {
 		bits = append(bits, th.warn.Render(fmt.Sprintf("%d stuck", stuck)))
-	}
-	if closed > 0 {
-		bits = append(bits, th.dim.Render(fmt.Sprintf("%d closed", closed)))
 	}
 	if bit := m.lensUnappliedBit("counts"); bit != "" {
 		// The overview has no task rows to mute, so no lens applies here —
@@ -222,15 +232,7 @@ func (m *Model) boxRowLine(repo string, e board.EpicInfo, w int) string {
 		gutter = th.accent.Render("▌") + " "
 	}
 
-	marker, markerStyle := " ", th.dim
-	switch {
-	case !e.Closed.IsZero():
-		marker, markerStyle = glyphDone, th.dim
-	case e.Active:
-		marker, markerStyle = glyphEpicActive, th.ok
-	case e.Pinned:
-		marker, markerStyle = glyphEpicPinned, th.accent
-	}
+	marker, markerStyle := m.boxLaneMark(e.Lane)
 
 	suffix := fmt.Sprintf(" %d/%d", e.Done, e.Total)
 	if n := len(e.OpenDeps); n > 0 {
@@ -252,7 +254,7 @@ func (m *Model) boxRowLine(repo string, e board.EpicInfo, w int) string {
 
 	head := markerStyle.Render(marker) + " " + th.chipAlt.Render(e.ID) + " "
 	titleStyle := th.base
-	if !e.Closed.IsZero() {
+	if e.Lane.Closed {
 		titleStyle = th.dim
 	}
 	// The title's budget is what the row has left once every fixed piece is
@@ -281,7 +283,7 @@ func (m *Model) boxDepTag(ids []string, budget int) string {
 		switch {
 		case de == nil:
 			return m.th.danger.Render(tag)
-		case de.Closed.IsZero():
+		case !de.Lane.Closed:
 			style = m.th.warn
 		}
 	}
@@ -411,7 +413,7 @@ func (m *Model) startBoxes() {
 	if l.Row(m.boxes.sel) == nil {
 		m.boxes.sel = l.First()
 		for _, r := range l.Rows {
-			if e := m.b.Epic(r.ID); e != nil && e.Active {
+			if e := m.b.Epic(r.ID); e != nil && e.Lane.Active {
 				m.boxes.sel = r.Key
 				break
 			}

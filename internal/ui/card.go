@@ -78,6 +78,20 @@ func isOverdue(t *board.Task) bool {
 	return !t.Due.IsZero() && t.Due.Before(board.Now()) && t.Closed.IsZero()
 }
 
+// startLine is a task's start date in `furrow show`'s wording, "" when it has
+// none. `(not yet)` is there while the date keeps the task out of `furrow next`,
+// so it is what says why a ready task is not marked actionable.
+func (m *Model) startLine(t *board.Task) string {
+	if t.Start.IsZero() {
+		return ""
+	}
+	line := "start " + t.Start.In(board.Zone()).Format("2006-01-02")
+	if m.g.StartAhead(t.ID) {
+		line += " (not yet)"
+	}
+	return line
+}
+
 // wrapLines wraps plain (unstyled) text to width w and returns unpadded
 // lines. Existing line breaks are kept; a tab is four spaces, as lipgloss
 // rendered it.
@@ -308,7 +322,7 @@ func cardLines(t *board.Task, g *board.Graph, th *theme, w int) []string {
 			// like any other, so without the glyph the card is the one surface
 			// that hides it. The marker leads: a 14-cell chip truncates the
 			// title, and the state must survive the ellipsis.
-			if !e.Closed.IsZero() {
+			if e.Lane.Closed {
 				label = glyphDone + " " + label
 				chip = th.dim
 			}

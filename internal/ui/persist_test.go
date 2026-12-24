@@ -29,7 +29,7 @@ type scriptedProvider struct {
 	addFailAt int
 	addCalls  int
 	// epicErr is returned by the epicFailAt'th epic write (1-based; 0 = never);
-	// epicPrev is what EpicDeactivate suggests.
+	// epicPrev is what either lane write suggests.
 	epicErr error
 	// epicPatch is the last EpicSet patch, because the call string names only
 	// the box: a toggle's DIRECTION is visible nowhere else.
@@ -204,29 +204,21 @@ func (p *scriptedProvider) EpicSet(id string, patch board.EpicPatch) error {
 	return p.epicCall("epicset " + id)
 }
 
-func (p *scriptedProvider) EpicActivate(id, reason string) error {
-	return p.epicCall("epicactivate " + id + " reason=" + reason)
+// Both lane writes answer the scripted previous box and disclosure, whatever
+// the lane: what of it is worth saying is the overlay's call.
+func (p *scriptedProvider) EpicMove(id, lane, note string) (board.EpicMoveReport, error) {
+	return p.epicReport("epicmove " + id + " " + lane + " note=" + note)
 }
 
-func (p *scriptedProvider) EpicDeactivate(id string) (board.EpicPrevious, error) {
-	if err := p.epicCall("epicdeactivate " + id); err != nil {
-		return board.EpicPrevious{}, err
+func (p *scriptedProvider) EpicDone(id string) (board.EpicMoveReport, error) {
+	return p.epicReport("epicdone " + id)
+}
+
+func (p *scriptedProvider) epicReport(label string) (board.EpicMoveReport, error) {
+	if err := p.epicCall(label); err != nil {
+		return board.EpicMoveReport{}, err
 	}
-	return p.epicPrev, nil
-}
-
-// The lifecycle pair rides the same script: done answers the previous-active
-// suggestion the way deactivate does plus the scripted disclosure, reopen
-// answers nothing but the verdict.
-func (p *scriptedProvider) EpicDone(id string) (board.EpicClose, error) {
-	if err := p.epicCall("epicdone " + id); err != nil {
-		return board.EpicClose{}, err
-	}
-	return board.EpicClose{Previous: p.epicPrev, LeftOpen: p.epicLeft}, nil
-}
-
-func (p *scriptedProvider) EpicReopen(id string) error {
-	return p.epicCall("epicreopen " + id)
+	return board.EpicMoveReport{Previous: p.epicPrev, LeftOpen: p.epicLeft}, nil
 }
 
 func (p *scriptedProvider) EpicDepAdd(id, dep string) error {

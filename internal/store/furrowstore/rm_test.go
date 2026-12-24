@@ -106,11 +106,14 @@ func TestContractRemovePreviewsRefusesAndSevers(t *testing.T) {
 // on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicRemoveUnfilesMembersUnderForce(t *testing.T) {
 	p, dir := newLabProvider(t)
-	box := labEpic(t, dir, "取り下げる箱", "lab/lab")
+	box := labEpic(t, dir, "取り下げる箱")
 	member := labAdd(t, dir, "会員の一枚", "-e", box)
-	other := labEpic(t, dir, "後で開く箱", "lab/lab")
+	other := labEpic(t, dir, "後で開く箱")
 	lab(t, dir, "furrow", "epic", "set", other, "--add-dep", box)
 
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := p.EpicRemove(box, board.RemoveOptions{}); err == nil || !strings.Contains(err.Error(), "referenced") {
 		t.Fatalf("the plain dry run of a referenced box must be refused with furrow's kind, got %v", err)
 	}

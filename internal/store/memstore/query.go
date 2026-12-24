@@ -139,7 +139,7 @@ var isValues = map[string]bool{
 var presenceValues = map[string]bool{
 	"label": true, "repo": true, "epic": true, "value": true,
 	"effort": true, "deps": true, "refs": true, "checklist": true,
-	"closed": true, "body": true, "due": true, "repeat": true,
+	"closed": true, "body": true, "due": true, "start": true, "repeat": true,
 }
 
 // queryVocab is the board-derived half of the grammar. furrow validates a
@@ -590,6 +590,8 @@ func hasField(t *board.Task, field string) bool {
 		return !t.Closed.IsZero()
 	case "due":
 		return !t.Due.IsZero()
+	case "start":
+		return !t.Start.IsZero()
 	case "repeat":
 		return t.Repeat != ""
 	}

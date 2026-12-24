@@ -3,6 +3,7 @@ package board
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func mk(id, lane string, deps ...string) *Task {
@@ -354,5 +355,29 @@ func TestAdvSelfDepBlocks(t *testing.T) {
 	}
 	if len(g.BlockedBy("s")) == 0 {
 		t.Error("a self-dep is not counted as a blocker")
+	}
+}
+
+// `furrow next` leaves out a task whose start is still ahead, unless its lane
+// ignores starts: one already in progress was started, whatever the date says.
+func TestActionableWaitsForTheStart(t *testing.T) {
+	now := time.Date(2026, 9, 1, 3, 0, 0, 0, time.UTC)
+	defer SetClock(func() time.Time { return now }, nil)()
+	ahead, past := now.Add(time.Hour), now.Add(-time.Hour)
+	b := NewBoard([]*Task{
+		{ID: "ahead", Status: "ready", Start: ahead},
+		{ID: "past", Status: "ready", Start: past},
+		{ID: "today", Status: "ready", Start: now},
+		{ID: "wip", Status: "in-progress", Start: ahead},
+		{ID: "odd", Status: "no-such-lane", Start: ahead},
+	})
+	g := NewGraph(b)
+	for id, want := range map[string][2]bool{ // {StartAhead, Actionable}
+		"ahead": {true, false}, "past": {false, true}, "today": {false, true},
+		"wip": {false, true}, "odd": {true, false}, "nope": {false, false},
+	} {
+		if got := [2]bool{g.StartAhead(id), g.Actionable(id)}; got != want {
+			t.Errorf("%s: {ahead, actionable} = %v, want %v", id, got, want)
+		}
 	}
 }
