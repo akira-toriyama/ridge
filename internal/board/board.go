@@ -87,8 +87,8 @@ type ChecklistItem struct {
 }
 
 // Task mirrors the fields of a furrow task shard that ridge renders. Epics are
-// NOT tasks: they are separate entities without a lane (EpicInfo), and a task
-// carries only its membership id in Epic.
+// NOT tasks: they are separate entities with lanes of their own (EpicInfo,
+// EpicLane), and a task carries only its membership id in Epic.
 type Task struct {
 	ID           string
 	Title        string
@@ -105,9 +105,10 @@ type Task struct {
 	Created      time.Time
 	Updated      time.Time
 	Closed       time.Time
-	Due          time.Time // zero = no promise
+	Start        time.Time // not to be started before this; zero = any time. Actionable reads it
+	Due          time.Time // the deadline; zero = no promise
 	Repeat       string    // furrow's compiled RRULE; "" = not repeating. A close consumes it (MoveTo mirrors that); never expanded here
-	RepeatAnchor time.Time // the series start, present iff Repeat is
+	RepeatAnchor time.Time // the first occurrence: its due, or its start when it had none; present iff Repeat is
 	Body         string
 }
 
@@ -157,7 +158,10 @@ type Lane struct {
 	// Terminal is furrow's own `terminal` set (board --json): settled, not
 	// open. IsTerminal reads it.
 	Terminal bool
-	WIP      int // 0 = unset. RENDERED, never enforced — GitHub Projects parity.
+	// StartIgnored says a start date still ahead does not hold a task back
+	// here ([start].ignore_lanes, or the done lane). Actionable reads it.
+	StartIgnored bool
+	WIP          int // 0 = unset. RENDERED, never enforced — GitHub Projects parity.
 }
 
 // DisplayName is the lane as a HUMAN reads it — "In progress", not the
@@ -177,30 +181,79 @@ var boardLanes = []Lane{
 	{Name: "inbox"},
 	{Name: "backlog"},
 	{Name: "ready", Next: true, WIP: 2},
-	{Name: "in-progress", Next: true, WIP: 1},
-	{Name: "done", Done: true, Terminal: true},
-	{Name: "icebox", Terminal: true},
+	{Name: "in-progress", Next: true, StartIgnored: true, WIP: 1},
+	{Name: "done", Done: true, Terminal: true, StartIgnored: true},
+	{Name: "icebox", Terminal: true, StartIgnored: true},
 }
 
-// EpicInfo is one epic entity as `furrow epic ls --json` reports it. Epics
-// have no lane, so they are board-level metadata rather than tasks: cards
-// reference them by id (Task.Epic) and render the resolved title.
+// EpicLane is one lane of the board's [epic.lanes] and the roles furrow reads
+// it by. The names, their number and their order are the board's own, so ridge
+// asks a role and only ever PRINTS the name: a board that renamed every lane
+// behaves the same. A lane with no role at all is legitimate — the recommended
+// `shortlist` is one, and only its name tells it from the default lane.
+type EpicLane struct {
+	Name     string
+	Default  bool // where a new box goes
+	Active   bool // the boxes being worked: `furrow next` scopes to them
+	Standing bool // the permanent boxes: exempt from the finish-shaped nags
+	Done     bool // where `epic done` files a finished box; always Closed too
+	Closed   bool // a box here is closed
+}
+
+// EpicRules is what `furrow board --json` says about epics: the lane
+// vocabulary in listing order, and how many active boxes may use one repo.
+type EpicRules struct {
+	Lanes []EpicLane
+	// MaxActivePerRepo is epic_max_active_per_repo; 0 = no limit.
+	MaxActivePerRepo int
+}
+
+// fixtureEpicRules is what `furrow init` writes, the fixture board's epic half
+// as boardLanes is its task half.
+var fixtureEpicRules = EpicRules{
+	Lanes: []EpicLane{
+		{Name: "active", Active: true},
+		{Name: "shortlist"},
+		{Name: "someday", Default: true},
+		{Name: "standing", Standing: true},
+		{Name: "achieved", Done: true, Closed: true},
+		{Name: "dropped", Closed: true},
+	},
+	MaxActivePerRepo: 2,
+}
+
+// FixtureEpicLane is a lane of the fixture's epic vocabulary by name, for the
+// boxes memstore and the tests declare. An unknown name panics: it is a typo in
+// this repo, never data.
+func FixtureEpicLane(name string) EpicLane {
+	for _, l := range fixtureEpicRules.Lanes {
+		if l.Name == name {
+			return l
+		}
+	}
+	panic("no fixture epic lane " + strconv.Quote(name))
+}
+
+// EpicInfo is one epic entity as `furrow epic ls --json` reports it. Epics are
+// board-level metadata rather than tasks: cards reference them by id
+// (Task.Epic) and render the resolved title.
 //
 // The fields split three ways, and the split is the contract:
 //
-//   - Stored — Title, Goal, Labels, Repos, Meta, and the two PERMANENT-channel
-//     declarations Standing/Pinned. `furrow epic set` writes exactly these.
-//     Body is stored too, by `edit --body` / `note`, which take a box id as
-//     they take a task's; SetEpicBody and AppendEpicNote are their optimistic
+//   - Stored — Title, Goal, Labels, Meta, which `furrow epic set` writes. Body
+//     is stored too, by `edit --body` / `note`, which take a box id as they
+//     take a task's; SetEpicBody and AppendEpicNote are their optimistic
 //     halves, and Updated is the stamp they advance.
-//   - Active — at most ONE box per repo, and a box spanning several repos
-//     consumes a slot in each. furrow's to enforce, and it REFUSES a second
-//     box for a repo rather than stealing the slot, so ridge must never
-//     present the flag as a toggle that always lands.
-//   - Derived — Done, Total, Stuck, OpenDeps, WaitUntil/WaitTask. furrow
-//     computes these and ridge consumes them verbatim; recomputing any of
-//     them here would be the front-end logic this repo exists to not have.
-//     Closed makes OpenDeps look re-derivable, and over this read it genuinely
+//   - Lane — the box's whole state: worked on, parked, permanent, closed.
+//     `furrow epic move` writes it. Read a role (Lane.Active, Lane.Closed),
+//     never a name; a lane the board does not configure carries no role, which
+//     is furrow's own reading of it: open, in no role. ClosedAt is only WHEN
+//     the box entered a closed lane, never whether it is closed.
+//   - Derived — Repos, MemberRepos, Done, Total, Stuck, OpenDeps,
+//     WaitUntil/WaitTask. furrow computes these and ridge consumes them
+//     verbatim; recomputing any of them here would be the front-end logic this
+//     repo exists to not have.
+//     A lane makes OpenDeps look re-derivable, and over this read it genuinely
 //     is — measured, a dep is in open_deps exactly when it resolves to a box
 //     that is not closed. Deriving it anyway would still be wrong: it would be
 //     a SECOND rule, kept in step with `furrow epic show`'s deps by nothing but
@@ -211,39 +264,44 @@ var boardLanes = []Lane{
 //     needs it BEFORE the write, so a contract test — not attention — holds
 //     it to furrow's open_members. A furrow read serving `open` would retire
 //     it.
-//   - Closed — the closing stamp, zero for an open box.
+//
+// The two repo sets answer different questions, and no write names either:
+// Repos is what the box is USING — its tasks that are not done, shelved or
+// dropped — and is what counts against MaxActivePerRepo (Board.ActiveClash).
+// MemberRepos is where it BELONGS — all its tasks — and is what every surface
+// that files or names a box by repo reads: a box whose tasks are all done
+// still belongs to its repo. A box with no task has neither.
 //
 // The read is `epic ls --all`, so the CLOSED population is on the board too.
 // Without it a dep on a finished box is indistinguishable from a dangling id,
-// and `epic reopen` has nothing to name. WHICH boxes a surface shows is that
-// surface's own call: Epics() is the open ones, EpicsAll() is everything, and
-// the split is deliberate — see Epics().
+// and there is no closed box to move back out. WHICH boxes a surface shows is
+// that surface's own call: Epics() is the open ones, EpicsAll() is everything,
+// and the split is deliberate — see Epics().
 //
 // Deps is the epic-to-epic edge `furrow epic set --add-dep` records: "open this box
 // after those close". It is INFORMATION, not enforcement — furrow itself
 // warns and proceeds — so ridge renders it and gates nothing on it. OpenDeps
 // is the subset still waiting (a dep on a closed epic is simply satisfied),
-// and it is absent from the read entirely once nothing waits.
+// and it is empty once nothing waits.
 type EpicInfo struct {
 	ID    string
 	Title string
 	Goal  string // the closing condition in one line; "" = none, and furrow does not lint that
 
-	Active   bool
-	Standing bool // permanent box: exempt from the finish-shaped nags
-	Pinned   bool // its actionable tasks lead next/brief regardless of the active scope
+	Lane     EpicLane
+	ClosedAt time.Time // when the box entered a closed lane; zero while it is open
 
 	Labels []string
-	Repos  []string
 	Meta   map[string]string // free-form; furrow stores it and never interprets it
 
-	Closed time.Time // zero = open
+	Repos       []string // the repos it is using, sorted
+	MemberRepos []string // the repos it belongs to, sorted
 
 	// Updated is the box's clock as furrow serves it: edit --body and note
 	// stamp it.
 	Updated time.Time
-	// Body is the box's prose — the goal context and the activation log
-	// `epic activate --note` appends — read from the store like a task's.
+	// Body is the box's prose — the goal context and the line `epic move`
+	// appends for each move — read from the store like a task's.
 	Body string
 
 	Done     int
@@ -251,10 +309,11 @@ type EpicInfo struct {
 	Stuck    bool
 	Deps     []string
 	OpenDeps []string
-	// WaitUntil/WaitTask are furrow's `waiting {until, task}` (#321): the
-	// earliest due still ahead among members parked in a due-tracked
-	// terminal lane, reported only once no member is open. Zero/"" when the
-	// box is not waiting; exclusive with Stuck by furrow's own rule.
+	// WaitUntil/WaitTask are furrow's `waiting {until, task}`: the earliest
+	// date ahead that the box's unfinished tasks wait for — a parked task's
+	// due, or a start — reported only when none of them can be worked on now.
+	// Zero/"" when the box is not waiting; exclusive with Stuck by furrow's
+	// own rule.
 	WaitUntil time.Time
 	WaitTask  string
 }
@@ -272,31 +331,30 @@ func (e *EpicInfo) MetaKeys() []string {
 	return keys
 }
 
-// ActiveHolder names the box that already holds id's repo slots, "" when none
-// does. It reads the served Active/Repos fields — it does NOT re-derive
-// furrow's one-active-per-repo rule, which stays furrow's to enforce; the point
-// is only to show the incumbent BEFORE the user tries, instead of letting
-// furrow's refusal be the first news of it.
-func (b *Board) ActiveHolder(id string) string {
+// ActiveClash is why furrow would refuse to move id into the active lane: the
+// first repo the box uses that is already at the limit, and the active boxes
+// using it. "" when nothing stands in the way. It reads the served Repos, Lane
+// and limit; the rule stays furrow's to enforce, and the point is only to show
+// the incumbents BEFORE the user tries, instead of letting furrow's refusal be
+// the first news of them.
+func (b *Board) ActiveClash(id string) (repo string, holders []string) {
+	limit := b.epicRules.MaxActivePerRepo
 	me := b.Epic(id)
-	if me == nil {
-		return ""
+	if me == nil || me.Lane.Active || limit == 0 {
+		return "", nil
 	}
-	mine := make(map[string]bool, len(me.Repos))
 	for _, r := range me.Repos {
-		mine[r] = true
-	}
-	for _, e := range b.epics {
-		if e.ID == id || !e.Active {
-			continue
-		}
-		for _, r := range e.Repos {
-			if mine[r] {
-				return e.ID
+		holders = nil
+		for i := range b.epics {
+			if e := &b.epics[i]; e.Lane.Active && slices.Contains(e.Repos, r) {
+				holders = append(holders, e.ID)
 			}
 		}
+		if len(holders) >= limit {
+			return r, holders
+		}
 	}
-	return ""
+	return "", nil
 }
 
 // Board is the in-memory task set. Lane membership is Task.Status and lane
@@ -306,8 +364,9 @@ type Board struct {
 	tasks     []*Task
 	lanes     []Lane
 	epics     []EpicInfo
-	epicsOpen []EpicInfo // the Closed-zero subset of epics, in the same order
+	epicsOpen []EpicInfo // the epics outside a closed lane, in the same order
 	epicByID  map[string]*EpicInfo
+	epicRules EpicRules
 	writable  bool
 	schema    string // furrow's schema_state; "" for the fixture
 }
@@ -315,7 +374,7 @@ type Board struct {
 // NewBoard builds a fixture-lane board that is always writable.
 func NewBoard(tasks []*Task, epics ...EpicInfo) *Board {
 	b := &Board{tasks: tasks, lanes: append([]Lane(nil), boardLanes...),
-		epics: epics, writable: true}
+		epics: epics, epicRules: fixtureEpicRules, writable: true}
 	b.indexEpics()
 	return b
 }
@@ -328,7 +387,7 @@ func (b *Board) indexEpics() {
 	b.epicsOpen = make([]EpicInfo, 0, len(b.epics))
 	for i := range b.epics {
 		b.epicByID[b.epics[i].ID] = &b.epics[i]
-		if b.epics[i].Closed.IsZero() {
+		if !b.epics[i].Lane.Closed {
 			b.epicsOpen = append(b.epicsOpen, b.epics[i])
 		}
 	}
@@ -338,8 +397,8 @@ func (b *Board) indexEpics() {
 // and widening it is a silent bug rather than a compile error: the task edit
 // overlay picks a box to file under by INDEXING this slice, so a closed box
 // slipped in here both offers a finished box as a destination and shifts every
-// id after it. Surfaces that must see a closed box — resolving a dep, reopening
-// one — ask for EpicsAll.
+// id after it. Surfaces that must see a closed box — resolving a dep, moving
+// one back out — ask for EpicsAll.
 //
 // It is a precomputed COPY, so it does not alias Epic(id). The store swaps a
 // fresh board in for every store-first epic write; the two optimistic box
@@ -348,15 +407,36 @@ func (b *Board) indexEpics() {
 // through it without re-indexing will not see its edit here.
 func (b *Board) Epics() []EpicInfo { return b.epicsOpen }
 
-// EpicsAll is every box the read served, open and closed, in furrow's order
-// (active first, then pinned open, then open by id, then closed).
+// EpicsAll is every box the read served, open and closed, in furrow's order:
+// the board's epic lane order, by id inside a lane, and a box in a lane the
+// board does not configure last.
 func (b *Board) EpicsAll() []EpicInfo { return b.epics }
 
+// EpicRules is the board's epic vocabulary and limit.
+func (b *Board) EpicRules() EpicRules { return b.epicRules }
+
+// EpicLanes is the board's epic lanes, in its own order.
+func (b *Board) EpicLanes() []EpicLane { return b.epicRules.Lanes }
+
+// EpicLane resolves an epic lane by name, nil when the board configures none
+// of that name.
+func (b *Board) EpicLane(name string) *EpicLane { return b.epicRules.Lane(name) }
+
+// Lane resolves an epic lane by name, nil when unknown.
+func (r EpicRules) Lane(name string) *EpicLane {
+	for i := range r.Lanes {
+		if r.Lanes[i].Name == name {
+			return &r.Lanes[i]
+		}
+	}
+	return nil
+}
+
 // NewStoreBoard assembles a snapshot of a real furrow store: its own lane
-// vocabulary (not the fixture's), the epic entities, and the write pre-flight
+// vocabularies (not the fixture's), the epic entities, and the write pre-flight
 // from `furrow board`.
-func NewStoreBoard(lanes []Lane, tasks []*Task, epics []EpicInfo, writable bool, schema string) *Board {
-	b := &Board{tasks: tasks, lanes: lanes, epics: epics, writable: writable, schema: schema}
+func NewStoreBoard(lanes []Lane, tasks []*Task, rules EpicRules, epics []EpicInfo, writable bool, schema string) *Board {
+	b := &Board{tasks: tasks, lanes: lanes, epics: epics, epicRules: rules, writable: writable, schema: schema}
 	b.indexEpics()
 	return b
 }
@@ -870,14 +950,17 @@ func (b *Board) SetFields(id string, p FieldPatch) error {
 		}
 		due = d
 	}
-	// furrow's refusals around a rule, in its order (measured on v6.0.0 and
-	// dev): a blank rule; a rule with no due to count from, and a repeating
-	// task keeping its due until the rule is dropped — `--clear-due
-	// --clear-repeat` in one write is accepted, so the coupling reads the
-	// state AFTER the patch, and only when the patch touches either side (a
-	// task already carrying a rule with no due, which no furrow write
-	// produces, must still take a label); then a rule on a closed task,
-	// which could never fire — `--clear-repeat` there is exit 0. The
+	// furrow's refusals around a rule, in its order (measured on v6.0.0, and
+	// the start half on a v12 build, 6bf0604): a blank rule; a rule with
+	// neither a due nor a start to count from, and a repeating task keeping
+	// that date until the rule is dropped — `--clear-due --clear-repeat` in
+	// one write is accepted, so the coupling reads the state AFTER the patch,
+	// and only when the patch touches either side (a task already carrying a
+	// rule with no date, which no furrow write produces, must still take a
+	// label); a due given to a series of start dates, or taken from a series
+	// that has a start too, which would change the date the series counts
+	// from and needs the rule in the same write; then a rule on a closed
+	// task, which could never fire — `--clear-repeat` there is exit 0. The
 	// spelling itself is not judged: the grammar has one home.
 	dueAfter, repeatAfter := t.Due, t.Repeat
 	if p.Due != nil {
@@ -889,11 +972,20 @@ func (b *Board) SetFields(id string, p FieldPatch) error {
 		}
 		repeatAfter = strings.TrimSpace(*p.Repeat)
 	}
-	if (p.Due != nil || p.Repeat != nil) && repeatAfter != "" && dueAfter.IsZero() {
+	if (p.Due != nil || p.Repeat != nil) && repeatAfter != "" && dueAfter.IsZero() && t.Start.IsZero() {
 		if p.Repeat != nil {
-			return fmt.Errorf("%s has no due — a rule counts from the first occurrence, so set the due first", id)
+			return fmt.Errorf("%s has no due and no start — a rule counts from the first occurrence, so set the due first", id)
 		}
 		return fmt.Errorf("%s repeats, so it must keep a due — drop the rule first", id)
+	}
+	if p.Due != nil && p.Repeat == nil && t.Repeat != "" && t.Due.IsZero() != dueAfter.IsZero() {
+		if dueAfter.IsZero() {
+			return fmt.Errorf("%s repeats on its due — drop the rule first, or the series would count from its start", id)
+		}
+		return fmt.Errorf("%s repeats on its start — drop the rule first, or the series would count from the due", id)
+	}
+	if p.Due != nil && !dueAfter.IsZero() && t.Start.After(dueAfter) {
+		return fmt.Errorf("%s starts %s, after that due", id, t.Start.In(Zone()).Format("2006-01-02"))
 	}
 	if p.Repeat != nil && repeatAfter != "" && !t.Closed.IsZero() {
 		return fmt.Errorf("%s is closed, so a rule on it could never fire — reopen it first, or drop the rule", id)
@@ -922,11 +1014,15 @@ func (b *Board) SetFields(id string, p FieldPatch) error {
 	if p.Repeat != nil {
 		// Every rule write anchors the series at the task's due as of the
 		// same write — `--due X --repeat R` at X, `--repeat R` alone at the
-		// due already carried, a re-commit of the same rule included; a due
-		// write alone moves THIS occurrence and never the anchor.
+		// due already carried, a re-commit of the same rule included — or at
+		// its start when it has no due; a due write alone moves THIS
+		// occurrence and never the anchor.
 		t.Repeat, t.RepeatAnchor = repeatAfter, time.Time{}
 		if repeatAfter != "" {
 			t.RepeatAnchor = t.Due
+			if t.Due.IsZero() {
+				t.RepeatAnchor = t.Start
+			}
 		}
 	}
 	if p.Title != nil {

@@ -65,7 +65,7 @@ type Store struct {
 // New serves the fixture snapshot, and declares its calendar (fixtureZone)
 // the way the furrow adapter declares the board's on every load.
 func New() *Store {
-	f := func() *board.Board { return board.NewBoard(fixtureTasks(), fixtureEpics()...) }
+	f := func() *board.Board { return withEpics(board.NewBoard(fixtureTasks()), fixtureEpics()) }
 	board.SetZone(fixtureZone)
 	return &Store{b: f(), base: f}
 }
@@ -87,8 +87,8 @@ func NewWith(b *board.Board) *Store {
 // that deleted that warning therefore shipped to review unseen (t-04f8).
 func NewGated(schema string) *Store {
 	f := func() *board.Board {
-		b := board.NewBoard(fixtureTasks(), fixtureEpics()...)
-		return board.NewStoreBoard(b.Lanes(), b.Tasks(), b.EpicsAll(), false, schema)
+		b := withEpics(board.NewBoard(fixtureTasks()), fixtureEpics())
+		return board.NewStoreBoard(b.Lanes(), b.Tasks(), b.EpicRules(), b.EpicsAll(), false, schema)
 	}
 	board.SetZone(fixtureZone)
 	return &Store{
@@ -171,7 +171,7 @@ func (p *Store) rebuildUnshaped() *board.Board {
 func withTask(b *board.Board, extra *board.Task) *board.Board {
 	tasks := append([]*board.Task(nil), b.Tasks()...)
 	tasks = append(tasks, extra)
-	return board.NewStoreBoard(b.Lanes(), tasks, cloneEpics(b.EpicsAll()), b.Writable(), b.SchemaState())
+	return board.NewStoreBoard(b.Lanes(), tasks, b.EpicRules(), cloneEpics(b.EpicsAll()), b.Writable(), b.SchemaState())
 }
 
 // withEpics returns a NEW board carrying the given epic set. It takes the WHOLE
@@ -182,7 +182,27 @@ func withTask(b *board.Board, extra *board.Task) *board.Board {
 // UI thread is rendering — the one thing the port contract forbids a provider to
 // do.
 func withEpics(b *board.Board, epics []board.EpicInfo) *board.Board {
-	return board.NewStoreBoard(b.Lanes(), b.Tasks(), epics, b.Writable(), b.SchemaState())
+	orderEpics(b.EpicRules(), epics)
+	return board.NewStoreBoard(b.Lanes(), b.Tasks(), b.EpicRules(), epics, b.Writable(), b.SchemaState())
+}
+
+// orderEpics puts boxes in furrow's listing order (Board.EpicsAll): the lane
+// order, then the id.
+func orderEpics(rules board.EpicRules, epics []board.EpicInfo) {
+	rank := func(e board.EpicInfo) int {
+		for i, l := range rules.Lanes {
+			if l.Name == e.Lane.Name {
+				return i
+			}
+		}
+		return len(rules.Lanes)
+	}
+	slices.SortFunc(epics, func(x, y board.EpicInfo) int {
+		if d := rank(x) - rank(y); d != 0 {
+			return d
+		}
+		return strings.Compare(x.ID, y.ID)
+	})
 }
 
 // cloneEpics deep-copies an epic set, Meta map included: a shallow copy would
@@ -193,6 +213,7 @@ func cloneEpics(src []board.EpicInfo) []board.EpicInfo {
 	for i, e := range src {
 		e.Labels = append([]string(nil), e.Labels...)
 		e.Repos = append([]string(nil), e.Repos...)
+		e.MemberRepos = append([]string(nil), e.MemberRepos...)
 		e.Deps = append([]string(nil), e.Deps...)
 		e.OpenDeps = append([]string(nil), e.OpenDeps...)
 		if e.Meta != nil {
@@ -480,7 +501,7 @@ func (p *Store) PersistDepRm(id, _ string) error {
 // Two refusals it does keep, both because the alternative is a board furrow
 // cannot produce: the schema gate (a non-writable board whose writes all succeed
 // is the fixture lying in the direction the gate exists to describe) and
-// one-active-epic-per-repo (see EpicActivate).
+// the limit of active epics per repo (see EpicMove).
 //
 // Session epic writes do NOT survive Reload: rebuild() replays only `added`
 // tasks. That asymmetry with the quick add is deliberate here — an add's
@@ -537,7 +558,11 @@ func (p *Store) EpicAdd(title string, o board.EpicAddOptions) (string, error) {
 		Title:  title,
 		Goal:   o.Goal,
 		Labels: append([]string(nil), o.Labels...),
-		Repos:  append([]string(nil), o.Repos...),
+	}
+	for _, l := range p.b.EpicLanes() {
+		if l.Default {
+			e.Lane = l
+		}
 	}
 	p.b = withEpics(p.b, append(cloneEpics(p.b.EpicsAll()), e))
 	p.mu.Unlock()
@@ -567,18 +592,10 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 				e.Labels = append(e.Labels, l)
 			}
 		}
-		// In-place deletion is safe here and in EpicDone / EpicDepRm: editEpicSet
+		// In-place deletion is safe here and in moveTo / EpicDepRm: editEpicSet
 		// hands the closure cloneEpics' fresh copies, never the served board's slices.
 		for _, l := range patch.RmLabels {
 			e.Labels = slices.DeleteFunc(e.Labels, func(s string) bool { return s == l })
-		}
-		for _, r := range patch.AddRepos {
-			if r != "" && !slices.Contains(e.Repos, r) {
-				e.Repos = append(e.Repos, r)
-			}
-		}
-		for _, r := range patch.RmRepos {
-			e.Repos = slices.DeleteFunc(e.Repos, func(s string) bool { return s == r })
 		}
 		for k, v := range patch.SetMeta {
 			if e.Meta == nil {
@@ -589,94 +606,93 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 		for _, k := range patch.RmMeta {
 			delete(e.Meta, k)
 		}
-		if patch.Standing != nil {
-			e.Standing = *patch.Standing
-		}
-		if patch.Pinned != nil {
-			e.Pinned = *patch.Pinned
-		}
 		return nil
 	})
 }
 
-// EpicActivate sets the active flag (board.Provider). The reason is furrow's
-// body-appended activation record and has nowhere to go in a fixture, so it is
-// accepted and dropped.
+// EpicMove puts the box in a lane (board.Provider). The note is furrow's
+// body-appended move record and has nowhere to go in a fixture, so it is
+// accepted and dropped. It names no previous box: the suggestion is computed
+// from activation stamps, which the fixture does not keep, and guessing one
+// would be a fabricated suggestion.
 //
-// The one-active-per-repo rule IS enforced here — the one place this adapter
-// mirrors a furrow refusal, and only because the alternative is worse: without
-// it the fixture reaches a board furrow cannot produce (two active boxes for one
-// repo), which every -demo, -dump and test would then render as if it were real.
-// The check reads the served Active/Repos through Board.ActiveHolder, the same
-// accessor the overlay's precondition line uses, so there is no second copy of
-// the rule to rot. The MESSAGE deliberately does not imitate furrow's prose:
-// callers branch on furrow's error kind, never on text.
-func (p *Store) EpicActivate(id, _ string) error {
+// The limit of active boxes per repo IS enforced here — the one place this
+// adapter mirrors a furrow refusal, and only because the alternative is worse:
+// without it the fixture reaches a board furrow cannot produce, which every
+// -demo, -dump and test would then render as if it were real. The check is
+// Board.ActiveClash, the same accessor the overlay's precondition line uses, so
+// there is no second copy of the rule to rot. The MESSAGE deliberately does not
+// imitate furrow's prose: callers branch on furrow's error kind, never on text.
+func (p *Store) EpicMove(id, lane, _ string) (board.EpicMoveReport, error) {
 	if err := p.gate(); err != nil {
-		return err
+		return board.EpicMoveReport{}, err
 	}
-	return p.editEpic(id, func(e *board.EpicInfo) error {
-		if holder := p.b.ActiveHolder(id); holder != "" {
-			return fmt.Errorf("another epic (%s) is already active for one of %s's repos", holder, id)
-		}
-		if len(e.Repos) == 0 {
-			return fmt.Errorf("epic %s names no repo — a repo-less box has no slot to hold", id)
-		}
-		e.Active = true
-		return nil
-	})
+	dst := p.snapshot().EpicLane(lane)
+	if dst == nil {
+		return board.EpicMoveReport{}, fmt.Errorf("unknown epic lane %q", lane)
+	}
+	return p.moveTo(id, *dst)
 }
 
-// EpicDeactivate clears the active flag (board.Provider). It names no previous
-// box: the suggestion is computed from furrow's activation log, which the
-// fixture does not keep, and guessing one would be a fabricated suggestion.
-func (p *Store) EpicDeactivate(id string) (board.EpicPrevious, error) {
+// EpicDone moves the box to the board's done lane (board.Provider). It
+// discloses the members left open (leftOpen), because a gate that says "3 still
+// open" and a landing note that says nothing would leave the fixture unable to
+// draw the disclosure.
+func (p *Store) EpicDone(id string) (board.EpicMoveReport, error) {
 	if err := p.gate(); err != nil {
-		return board.EpicPrevious{}, err
+		return board.EpicMoveReport{}, err
 	}
-	err := p.editEpic(id, func(e *board.EpicInfo) error {
-		e.Active = false
-		return nil
-	})
-	return board.EpicPrevious{}, err
+	for _, l := range p.snapshot().EpicLanes() {
+		if l.Done {
+			return p.moveTo(id, l)
+		}
+	}
+	return board.EpicMoveReport{}, fmt.Errorf("board has no done epic lane")
 }
 
-// EpicDone stamps the box closed and drops the active flag with it, because
-// furrow does both in the one write and a box that is closed AND active is a
-// board furrow cannot produce (board.Provider). It names no previous box, for
-// the reason EpicDeactivate names none; it does disclose the members left
-// open (leftOpen), because a gate that says "3 still open" and a landing note
-// that says nothing would leave the fixture unable to draw the disclosure.
-//
-// It also settles every OTHER box's wait on it, which is the rule EpicDepRm
-// already follows: OpenDeps is furrow-derived and never RECOMPUTED here, but
-// leaving a wait on a box just closed in the `→N` readout is not "not
-// recomputing", it is stale.
-//
-// Closing an already-closed box is not refused. Mirroring furrow's refusal
-// prose is not this store's job (see the family comment above); the states it
-// does keep out are the ones furrow could not produce, and a re-stamped
-// closing time is not one of those.
-func (p *Store) EpicDone(id string) (board.EpicClose, error) {
-	if err := p.gate(); err != nil {
-		return board.EpicClose{}, err
-	}
+// moveTo is the one lane write, with what the lane's role settles: the closing
+// stamp (kept from one closed lane to another), `stuck`, which furrow reports of
+// active boxes alone, and every OTHER box's wait on this one, which ends when it
+// closes and revives when it reopens. OpenDeps is furrow-derived and never
+// RECOMPUTED here, but leaving a wait on a box just closed in the `→N` readout
+// is not "not recomputing", it is stale — the rule EpicDepRm already follows.
+func (p *Store) moveTo(id string, dst board.EpicLane) (board.EpicMoveReport, error) {
 	err := p.editEpicSet(func(epics []board.EpicInfo) error {
 		target := indexEpic(epics, id)
 		if target < 0 {
 			return fmt.Errorf("unknown epic %q", id)
 		}
-		epics[target].Closed = board.Now().UTC().Truncate(time.Second)
-		epics[target].Active = false
+		if repo, holders := p.b.ActiveClash(id); dst.Active && repo != "" {
+			return fmt.Errorf("%s already has %s active (epic-active-clash)", repo, strings.Join(holders, ", "))
+		}
+		e := &epics[target]
+		wasClosed := e.Lane.Closed
+		e.Lane = dst
+		if !dst.Active {
+			e.Stuck = false
+		}
+		if dst.Closed == wasClosed {
+			return nil
+		}
+		e.ClosedAt = time.Time{}
+		if dst.Closed {
+			e.ClosedAt = board.Now().UTC().Truncate(time.Second)
+		}
 		for i := range epics {
-			epics[i].OpenDeps = slices.DeleteFunc(epics[i].OpenDeps, func(s string) bool { return s == id })
+			switch {
+			case i == target:
+			case dst.Closed:
+				epics[i].OpenDeps = slices.DeleteFunc(epics[i].OpenDeps, func(s string) bool { return s == id })
+			case slices.Contains(epics[i].Deps, id) && !slices.Contains(epics[i].OpenDeps, id):
+				epics[i].OpenDeps = append(epics[i].OpenDeps, id)
+			}
 		}
 		return nil
 	})
-	if err != nil {
-		return board.EpicClose{}, err
+	if err != nil || !dst.Closed {
+		return board.EpicMoveReport{}, err
 	}
-	return board.EpicClose{LeftOpen: p.leftOpen(id)}, nil
+	return board.EpicMoveReport{LeftOpen: p.leftOpen(id)}, nil
 }
 
 // leftOpen is the disclosure `furrow epic done --json` answers with
@@ -684,7 +700,7 @@ func (p *Store) EpicDone(id string) (board.EpicClose, error) {
 // order furrow's epic_open_members.go states — lane, priority, id, with a
 // status naming no lane ranked after every lane (core/marshal.go
 // laneRankOf). Never nil: the fixture can always read its own board, and nil
-// is the wire's "could not read" (board.EpicClose).
+// is the wire's "could not read" (board.EpicMoveReport).
 func (p *Store) leftOpen(id string) []board.EpicOpenMember {
 	b := p.snapshot()
 	members := b.OpenMembers(id)
@@ -708,31 +724,6 @@ func (p *Store) leftOpen(id string) []board.EpicOpenMember {
 		out = append(out, board.EpicOpenMember{ID: t.ID, Title: t.Title, Status: t.Status, Repeat: t.Repeat})
 	}
 	return out
-}
-
-// EpicReopen clears the closing stamp (board.Provider). The box comes back
-// open and INACTIVE — furrow refuses to chain the two — and every edge pointing
-// at it waits again, the mirror of what EpicDone settled.
-func (p *Store) EpicReopen(id string) error {
-	if err := p.gate(); err != nil {
-		return err
-	}
-	return p.editEpicSet(func(epics []board.EpicInfo) error {
-		target := indexEpic(epics, id)
-		if target < 0 {
-			return fmt.Errorf("unknown epic %q", id)
-		}
-		epics[target].Closed = time.Time{}
-		for i := range epics {
-			if i == target || !slices.Contains(epics[i].Deps, id) {
-				continue
-			}
-			if !slices.Contains(epics[i].OpenDeps, id) {
-				epics[i].OpenDeps = append(epics[i].OpenDeps, id)
-			}
-		}
-		return nil
-	})
 }
 
 func indexEpic(epics []board.EpicInfo, id string) int {
@@ -765,7 +756,7 @@ func (p *Store) EpicDepAdd(id, dep string) error {
 		if !slices.Contains(e.Deps, dep) {
 			e.Deps = append(e.Deps, dep)
 		}
-		if de := p.b.Epic(dep); de != nil && !de.Closed.IsZero() {
+		if de := p.b.Epic(dep); de != nil && de.Lane.Closed {
 			return nil
 		}
 		if !slices.Contains(e.OpenDeps, dep) {

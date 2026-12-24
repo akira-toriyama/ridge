@@ -54,9 +54,8 @@ func TestDemoSubjectsAreTheFixtureRowsTheyWereWrittenFor(t *testing.T) {
 		{"demoWaitingBox", "e-m8kd", box(m.demoWaitingBox)},
 		{"demoRmTask unreferenced", "t-7wdg", task(func(d string) (*board.Task, error) { return m.demoRmTask(d, false) })},
 		{"demoRmTask referenced", "t-t38k", task(func(d string) (*board.Task, error) { return m.demoRmTask(d, true) })},
-		{"demoRmBox", "e-fw2m", box(m.demoRmBox)},
+		{"demoRmBox", "e-9wtv", box(m.demoRmBox)},
 		{"demoLabel", "bbq", str(m.demoLabel)},
-		{"demoRepo", "tomo/kyushu-trip", str(m.demoRepo)},
 	} {
 		got, err := tc.got()
 		if err != nil {
@@ -79,7 +78,7 @@ func TestDemoSubjectsAreTheFixtureRowsTheyWereWrittenFor(t *testing.T) {
 		switch de := m.b.Epic(d); {
 		case de == nil:
 			missing = true
-		case de.Closed.IsZero():
+		case !de.Lane.Closed:
 			open = true
 		default:
 			closed = true
@@ -130,10 +129,11 @@ func TestDemoRefusalNamesTheMissingShape(t *testing.T) {
 		{"editdeps", "waits on both"},
 		{"epicdeps", "filed under a box"},
 		{"epic", "inactive box"},
-		{"epicconfirm", "is active"},
+		{"epicdone", "is active"},
+		{"epiclane", "inactive box"},
 		{"epicdoneparked", "parked in a terminal lane"},
-		{"boxeswaiting", "parked until a due"},
-		{"epicwaiting", "parked until a due"},
+		{"boxeswaiting", "waiting until a date"},
+		{"epicwaiting", "waiting until a date"},
 		{"epicbody", "carries a record"},
 		{"epicnote", "carries a record"},
 		{"epicbodybusy", "carries a record"},
@@ -144,7 +144,6 @@ func TestDemoRefusalNamesTheMissingShape(t *testing.T) {
 		{"epicshut", "is closed"},
 		{"boxesall", "is closed"},
 		{"slice", "carries a label"},
-		{"epicnew", "carries a repo"},
 		{"repeat", "repeat rule"},
 		{"repeatdone", "repeat rule"},
 		{"done", "frees exactly one"},
@@ -213,7 +212,7 @@ func renamedFixture(t *testing.T) *board.Board {
 // Each selector's clauses are the frame's preconditions, so a near miss —
 // the shape with one clause short — must be REFUSED, not picked: a one-item
 // checklist parks edit's cursor past the list, one ref draws the refs editor
-// half-empty, a box with a free repo slot has no precondition line to show.
+// half-empty, a box whose repo has a slot left has no precondition line to show.
 // Without these a clause can be deleted and every fixture pin stays green,
 // because the fixture never holds the near miss (measured: three such
 // deletions survived the pins above).
@@ -221,7 +220,8 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 	one := []board.ChecklistItem{{Text: "one"}}
 	two := []board.ChecklistItem{{Text: "one"}, {Text: "two"}}
 	openBox := board.EpicInfo{ID: "e-open", Title: "open", Repos: []string{"r/a"}}
-	held := board.EpicInfo{ID: "e-held", Title: "held", Active: true, Repos: []string{"r/a"}}
+	held := board.EpicInfo{ID: "e-held", Title: "held", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}}
+	held2 := board.EpicInfo{ID: "e-held2", Title: "held too", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}}
 	task := func(f func(string) (*board.Task, error)) func(*Model) (string, error) {
 		return func(*Model) (string, error) { x, err := f("t"); return idOf(x), err }
 	}
@@ -259,17 +259,17 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Epic: "e-w"},
 		}, []board.EpicInfo{openBox, {ID: "e-w", Title: "w", Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { return task(m.demoEpicDepsTask)(m) }},
-		{"rich box: its repo slot is free", []*board.Task{
+		{"rich box: its repo has a slot left", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a", "r/b"}},
-		}, []board.EpicInfo{openBox, {ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/b"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, {ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 		{"rich box: no goal", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}},
-		}, []board.EpicInfo{openBox, held, {ID: "e-x", Title: "x", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 		{"rich box: it is the active one", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}},
-		}, []board.EpicInfo{openBox, {ID: "e-x", Title: "x", Goal: "g", Active: true, Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Goal: "g", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,7 +285,7 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 	// everything.
 	m := New(memstore.NewWith(board.NewBoard([]*board.Task{
 		{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}, Labels: []string{"l"}, Checklist: two, Refs: []string{"a.go:1", "https://x"}},
-	}, openBox, held, board.EpicInfo{ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}})), Options{})
+	}, openBox, held, held2, board.EpicInfo{ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}})), Options{})
 	if x, err := m.demoEditTask("t"); err != nil || x.ID != "t-a" {
 		t.Errorf("demoEditTask on the full shape: %v, %v", idOf(x), err)
 	}

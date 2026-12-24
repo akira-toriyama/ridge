@@ -93,17 +93,16 @@ func TestGatedFixtureRefusesEveryWrite(t *testing.T) {
 	// them — which makes the gate the only thing standing between a read-only
 	// board and an epic edit that lands. A gated board that accepted them would
 	// be lying in exactly the direction the gate exists to describe.
-	// An INACTIVE box, so the activate assertion below cannot pass just because
-	// the fixture already had the flag set.
+	// A box outside the active lane, so the move below has somewhere to go.
 	box := ""
 	for _, e := range p.Board().Epics() {
-		if !e.Active {
+		if !e.Lane.Active {
 			box = e.ID
 			break
 		}
 	}
 	if box == "" {
-		t.Fatal("the fixture has no inactive box to test the activate gate with")
+		t.Fatal("the fixture has no box outside the active lane to test the gate with")
 	}
 	before := *p.Board().Epic(box)
 	goal := "読み取り専用でも通ってしまうゴール"
@@ -113,11 +112,13 @@ func TestGatedFixtureRefusesEveryWrite(t *testing.T) {
 	if err := p.EpicSet(box, board.EpicPatch{Goal: &goal}); err == nil {
 		t.Error("EpicSet was accepted on a read-only board")
 	}
-	if err := p.EpicActivate(box, ""); err == nil {
-		t.Error("EpicActivate was accepted on a read-only board")
+	// The standing lane, not the active one: the limit would refuse that move
+	// with or without the gate.
+	if _, err := p.EpicMove(box, "standing", ""); err == nil {
+		t.Error("EpicMove was accepted on a read-only board")
 	}
-	if _, err := p.EpicDeactivate(box); err == nil {
-		t.Error("EpicDeactivate was accepted on a read-only board")
+	if _, err := p.EpicDone(box); err == nil {
+		t.Error("EpicDone was accepted on a read-only board")
 	}
 	// A VALID pair, and an edge that really exists: `EpicDepAdd(box, box)` is
 	// refused for waiting on itself and `EpicDepRm(box, box)` for not being an
@@ -143,7 +144,7 @@ func TestGatedFixtureRefusesEveryWrite(t *testing.T) {
 	}
 	// And none of them left a mark: a refusal that half-applied would be worse
 	// than one that lands.
-	if got := p.Board().Epic(box); got.Goal != before.Goal || got.Active != before.Active ||
+	if got := p.Board().Epic(box); got.Goal != before.Goal || got.Lane != before.Lane ||
 		len(got.Deps) != len(before.Deps) {
 		t.Errorf("a refused epic write still changed the box:\n got %+v\nwant %+v", *got, before)
 	}

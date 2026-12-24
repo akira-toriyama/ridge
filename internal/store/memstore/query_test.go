@@ -436,7 +436,8 @@ func TestQueryPresenceVocabularyIsFurrows(t *testing.T) {
 		{"deps", 12, 24},
 		{"refs", 1, all - 1},   // t-9sa6 carries the two documented ref forms
 		{"due", 6, all - 6},    // four open promises, t-2qyb (closed, kept its due) and t-w7ne (parked, the waiting box's due)
-		{"repeat", 2, all - 2}, // t-9sa6 weekly, t-ehk7 monthly — the fixture's two rules
+		{"repeat", 3, all - 3}, // t-9sa6 weekly, t-ehk7 monthly, t-h6vc yearly
+		{"start", 1, all - 1},  // t-h6vc alone
 		{"closed", 10, all - 10},
 		{"label", 18, 18},
 		{"repo", all - 1, 1}, // t-dg7k, the fixture's one draft

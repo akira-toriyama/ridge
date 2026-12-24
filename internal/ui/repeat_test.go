@@ -94,14 +94,19 @@ func TestRepeatPeekPrintsTheRuleAndTheSeriesStart(t *testing.T) {
 func TestRepeatLineMirrorsFurrowsSeriesLineExceptTheDay(t *testing.T) {
 	due := time.Date(2026, 10, 8, 14, 59, 59, 0, time.UTC)
 	day := due.In(board.Zone()).Format("2006-01-02")
+	start := due.AddDate(0, 0, -3)
+	began := start.In(board.Zone()).Format("2006-01-02")
 	for _, tc := range []struct {
 		rep  board.RepeatReport
 		want string
 	}{
 		{board.RepeatReport{Created: "t-succ", Due: due}, "repeat: next due " + day + " (t-succ)"},
 		{board.RepeatReport{Created: "t-succ", Due: due, Skipped: 2}, "repeat: next due " + day + " (t-succ) — 2 occurrence(s) skipped"},
-		{board.RepeatReport{Completed: true}, "repeat: series complete — no further occurrences"},
-		{board.RepeatReport{Completed: true, Skipped: 1}, "repeat: series complete — no further occurrences — 1 occurrence(s) skipped"},
+		// A series that counts from a start has no due, and one may have both.
+		{board.RepeatReport{Created: "t-succ", Start: start}, "repeat: next start " + began + " (t-succ)"},
+		{board.RepeatReport{Created: "t-succ", Start: start, Due: due}, "repeat: next start " + began + ", due " + day + " (t-succ)"},
+		{board.RepeatReport{}, "repeat: series complete — no further occurrences"},
+		{board.RepeatReport{Skipped: 1}, "repeat: series complete — no further occurrences — 1 occurrence(s) skipped"},
 		// v11's settled day: set only when a bare-date close settled a day
 		// later than the due's, and named after the lapsed count.
 		{board.RepeatReport{Created: "t-succ", Due: due, Skipped: 2, Settled: due.AddDate(0, 0, -1)},

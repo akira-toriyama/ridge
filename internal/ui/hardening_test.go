@@ -384,7 +384,7 @@ func TestARefusedWriteAccountsForTheOwedKey(t *testing.T) {
 	for _, key := range []string{"R", "r"} {
 		m, p := storeFirstModel(t)
 		p.epicErr, p.epicFailAt = errors.New("epic-active-clash"), 1
-		write := storeFirst(m, "epic activate e-two", func() error { return p.EpicActivate("e-two", "") })
+		write := storeFirst(m, "epic move e-two active", func() error { _, err := p.EpicMove("e-two", "active", ""); return err })
 		m.onNormalKey(keyMsg(key))
 		_, next := m.Update(write())
 		if m.owed != owedNone || !m.statusErr {

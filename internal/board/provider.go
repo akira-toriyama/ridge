@@ -128,18 +128,18 @@ type Provider interface {
 
 	// epic writes: store-first, NOT the Persist* contract
 	//
-	// The store-first members are exactly: Add, the eight Epic* methods
+	// The store-first members are exactly: Add, the six Epic* methods
 	// below, the three sweep writes (Archive, Unarchive, Tidy) and the two
 	// withdrawals (Remove, EpicRemove). Every other write is
 	// Persist*-shaped. (glossary.md points here for the list — a copy of it
-	// there once omitted two of the eight.)
+	// there once omitted two of them.)
 	//
 	// The Persist* family records a change the model already applied to the
 	// board on the UI thread. The epic family deliberately does not join it:
-	// what an epic write MEANS is furrow's, not ridge's — activate refuses a
-	// second box for a repo rather than stealing the slot, add invents the id,
-	// and Done/Total/Stuck/OpenDeps are all derived furrow-side. Mirroring any
-	// of that locally is the front-end logic this repo exists to not have.
+	// what an epic write MEANS is furrow's, not ridge's — a move into the
+	// active lane is refused past the repo's limit, add invents the id, and
+	// Done/Total/Stuck/OpenDeps/Repos are all derived furrow-side. Mirroring
+	// any of that locally is the front-end logic this repo exists to not have.
 	//
 	// So these writes apply NOTHING locally: they ride the same strictly-serial
 	// queue (ordering and the quit-flush still hold), and the board converges
@@ -148,8 +148,9 @@ type Provider interface {
 	// re-read when an earlier store-first write in the same drain LANDED, or
 	// that write stays invisible until the next reload (persist.go).
 
-	// EpicAdd creates a box and returns its id. Never active on creation:
-	// opening one is a separate deliberate act (`epic activate`).
+	// EpicAdd creates a box in the lane new boxes enter and returns its id.
+	// Never active on creation: opening one is a separate deliberate act
+	// (EpicMove). A box has no repo until a task filed under it names one.
 	EpicAdd(title string, o EpicAddOptions) (id string, err error)
 
 	// EpicSet writes one metadata edit; everything in the patch lands in ONE
@@ -158,35 +159,27 @@ type Provider interface {
 	// store error is worse than one that reports nothing.
 	EpicSet(id string, p EpicPatch) error
 
-	// EpicActivate makes the box active for every repo it names. reason is
-	// furrow's --note: it is appended to the box's own body as an activation
-	// record, which is how a switch stays visible to the next session. "" omits
-	// the flag.
-	EpicActivate(id, reason string) error
-
-	// EpicDeactivate clears the active flag without closing the box, and
-	// returns furrow's suggestion of where to go back to — computed fresh from
-	// the activation log, never a stored pointer. The zero value means furrow
-	// had no record to decide it, which is a legitimate answer, not an error.
-	EpicDeactivate(id string) (EpicPrevious, error)
-
-	// EpicDone closes the box, and vacates the active slot with it when the box
-	// held one — furrow does both in the one write, so the answer carries the
-	// same "where to return" suggestion EpicDeactivate does, and with it
-	// furrow's disclosure of the members the close left open (EpicClose). It
-	// is not a one-way door: the read serves closed boxes, so the box stays on
-	// the board for EpicReopen to name.
+	// EpicMove moves the box to lane, one of Board.EpicLanes: what the move
+	// means — open for work, park, make permanent, close, reopen — is the
+	// lane's role. note is furrow's --note, who asked and why: it ends the
+	// line the move leaves in the box's own body, which is how a switch stays
+	// visible to the next session. "" omits the flag.
 	//
-	// furrow does NOT refuse a box with open members. Closing one is a
-	// judgement, not an error, so the caller owes the user the count before
-	// the keystroke (Board.OpenMembers, the same set furrow discloses after)
-	// rather than trusting a refusal that will not come.
-	EpicDone(id string) (EpicClose, error)
+	// The one lane this is not for is the done lane: finishing a box is
+	// EpicDone. furrow answers both the same way (EpicMoveReport).
+	EpicMove(id, lane, note string) (EpicMoveReport, error)
 
-	// EpicReopen clears the closing stamp. The box comes back OPEN and
-	// INACTIVE: furrow refuses to chain reopening to activating, and ridge must
-	// not paper over that with a second write of its own.
-	EpicReopen(id string) error
+	// EpicDone closes the box as finished: it moves to the board's done lane,
+	// and gives up its active slot with it when it held one. It is not a
+	// one-way door: the read serves closed boxes, so the box stays on the
+	// board for EpicMove to bring back.
+	//
+	// furrow does NOT refuse a box with open members, here or on a move to
+	// another closed lane. Closing one is a judgement, not an error, so the
+	// caller owes the user the count before the keystroke (Board.OpenMembers,
+	// the same set furrow discloses after) rather than trusting a refusal
+	// that will not come.
+	EpicDone(id string) (EpicMoveReport, error)
 
 	// EpicDepAdd makes id wait on dep ("open this box after that one closes").
 	// Acyclic and idempotent furrow-side.
@@ -243,19 +236,21 @@ type Provider interface {
 
 // RepeatReport is furrow's series report on a close — the `repeat_report`
 // key of a `done`/`set --lane <done> --json` envelope. The field names are
-// furrow's own Go names (its JSON says occurrence, lapsed). Created and Due
-// name the successor; both are empty when Completed (the rule's COUNT/UNTIL
-// was spent). Skipped counts the occurrences that lapsed between the settled
-// one and the close. Settled is the board-calendar day a bare-date series
-// settled through when that is later than the due's day, zero otherwise.
+// furrow's own Go names (its JSON says occurrence, lapsed). Created names the
+// successor; "" says the series ended (the rule's COUNT/UNTIL was spent) and is
+// the ONLY thing that does. Start and Due are the dates the successor carries,
+// and either may be zero: a series counts from a due or from a start. Skipped
+// counts the occurrences that lapsed between the settled one and the close.
+// Settled is the board-calendar day a bare-date series settled through when
+// that is later than the closed occurrence's own day, zero otherwise.
 // The words that render it are the ui's (repeatLine); the port only carries
 // the facts, exactly as it carries Revisit's reasons.
 type RepeatReport struct {
-	Created   string
-	Due       time.Time
-	Skipped   int
-	Completed bool
-	Settled   time.Time
+	Created string
+	Start   time.Time
+	Due     time.Time
+	Skipped int
+	Settled time.Time
 }
 
 // MoveReport is what PersistMove hands back besides its error.
@@ -285,19 +280,15 @@ type RevisitReason struct {
 }
 
 // EpicAddOptions is a new box's inherited context — the same
-// filtered-metadata inheritance rule quick add follows. Repos matters most: a
-// box naming no repo cannot be activated at all (furrow refuses it, because a
-// repo-less box would bypass the one-active-per-repo rule).
+// filtered-metadata inheritance rule quick add follows. No repo: a box has the
+// repos its tasks name, and a new one has no task.
 type EpicAddOptions struct {
 	Goal   string
 	Labels []string
-	Repos  []string
 }
 
 // EpicPatch is one `furrow epic set` write. nil/empty means "untouched"; a
-// pointed-to zero clears (--clear-goal is furrow's clear, and --standing=false
-// / --pinned=false are its explicit negatives — an omitted flag never touches
-// the stored value).
+// pointed-to zero clears (--clear-goal is furrow's clear).
 //
 // Title has no clearing form on purpose: `epic set --title ""` is exit 2
 // ("epic title must not be empty"), so an empty rename is refused upstream.
@@ -306,32 +297,24 @@ type EpicPatch struct {
 	Goal      *string
 	AddLabels []string
 	RmLabels  []string
-	AddRepos  []string
-	RmRepos   []string
 	SetMeta   map[string]string
 	RmMeta    []string
-	Standing  *bool
-	Pinned    *bool
 }
 
 // Empty reports whether the patch would send `furrow epic set` with no change
 // flag, which furrow refuses (exit 2). The check lives here rather than in the
 // adapter so the UI can refuse the gesture before it queues a write.
-//
-// It counts Standing/Pinned even though furrow's own refusal message does not
-// list them: a standing-only set IS accepted, so deriving this from that
-// message would refuse a write furrow takes.
 func (p EpicPatch) Empty() bool {
-	return p.Title == nil && p.Goal == nil && p.Standing == nil && p.Pinned == nil &&
+	return p.Title == nil && p.Goal == nil &&
 		len(p.AddLabels) == 0 && len(p.RmLabels) == 0 &&
-		len(p.AddRepos) == 0 && len(p.RmRepos) == 0 &&
 		len(p.SetMeta) == 0 && len(p.RmMeta) == 0
 }
 
-// EpicPrevious is `epic deactivate`'s "where to return" suggestion: the open,
-// inactive box with the newest activation record. furrow computes it and never
-// acts on it — activating remains the human's call — so ridge shows it and
-// nothing more. The zero value means furrow named nobody.
+// EpicPrevious is the "where to return" suggestion of a move out of the active
+// lane: the open box, outside that lane, that was activated last and has room
+// in a repo of this one. furrow computes it and never acts on it — activating
+// remains the human's call — so ridge shows it and nothing more. The zero value
+// means furrow named nobody.
 type EpicPrevious struct {
 	ID    string
 	Title string
@@ -355,12 +338,15 @@ type SyncReport struct {
 	Stash     int
 }
 
-// EpicClose is what `furrow epic done --json` answers beyond its verdict.
-type EpicClose struct {
-	// Previous is the where-to-return suggestion, as EpicDeactivate answers it.
+// EpicMoveReport is what `furrow epic move --json` and `furrow epic done --json`
+// answer beyond their verdict.
+type EpicMoveReport struct {
+	// Previous is the where-to-return suggestion, for a box that left the
+	// active lane or closed.
 	Previous EpicPrevious
-	// LeftOpen is furrow's open_members: the members still in a non-terminal
-	// lane when the box closed, in furrow's read order. A nil slice is the
+	// LeftOpen is furrow's open_members, answered by a move into a closed lane
+	// alone (the caller knows which lane it asked for): the members still in a
+	// non-terminal lane when the box closed, in furrow's read order. A nil slice is the
 	// wire's null — furrow could not read the board after the write — and the
 	// caller says it could not look; an empty non-nil slice is the answer
 	// "none". The two stay apart because an unreadable board rendered as
@@ -395,7 +381,7 @@ type AddOptions struct {
 	Value  int      // 1..5; 0 = unset
 	Effort int      // 1..5; 0 = unset
 	Due    string   // furrow date form incl. the +1d offset; "" = no promise
-	Repeat string   // recurrence spelling, verbatim (--repeat); needs Due — the series counts from it
+	Repeat string   // recurrence spelling, verbatim (--repeat); needs Due — the series counts from it (a start would do for furrow, but an add here has none)
 	Deps   []string // t- ids; existence/acyclicity stay furrow's rules
 	Checks []string // unchecked checklist items, text verbatim
 	Refs   []string // free text, verbatim (pflag StringArray since furrow #317); "" refused
@@ -429,7 +415,8 @@ func (o AddOptions) Validate() error {
 	}
 	if o.Repeat != "" {
 		// furrow's two refusals for the flag (measured on v6.0.0 and dev):
-		// a blank rule, and a rule with no --due to count from. The
+		// a blank rule, and a rule with no date to count from — a --due, the
+		// only date an add here carries. The
 		// spelling itself is not checked here — the grammar has one home.
 		if strings.TrimSpace(o.Repeat) == "" {
 			return fmt.Errorf("repeat: needs a rule (weekly, every 2 weeks on mon,thu, …)")

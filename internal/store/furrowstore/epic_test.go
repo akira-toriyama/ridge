@@ -1,36 +1,36 @@
 package furrowstore
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/akira-toriyama/ridge/internal/board"
+	"github.com/akira-toriyama/ridge/internal/ui"
 )
 
 // Contract tests for the epic write family: a real furrow binary against a
 // throwaway store, like the rest of the suite. They pin the argv facts the
 // adapter composes, each of which was measured against the release
 // .github/workflows/build.yml installs for the contract job — v4.0.0
-// originally, re-measured on v5.0.0 when the pin moved. Every one
+// originally, re-measured as the pin moved, and on a v12 build for v12. Every one
 // of them is a spelling furrow refuses if it is composed the other way, and none
 // of them is visible from ridge's own tests.
 
-// labEpic creates a box and returns its id. repos is passed through verbatim so
-// a caller can create a REPO-LESS box: `-r ""` does not clear an earlier `-r`
-// (measured: `epic add -r lab/lab -r ""` still answers repos ["lab/lab"]), so
-// the only way to one is to omit the flag entirely.
-func labEpic(t *testing.T, dir, title string, repos ...string) string {
+// labEpic creates a box and returns its id. It has no repo yet: a box has the
+// repos its tasks name (labMember).
+func labEpic(t *testing.T, dir, title string) string {
 	t.Helper()
-	args := []string{"epic", "add", title, "--json"}
-	for _, r := range repos {
-		args = append(args, "-r", r)
-	}
-	out := lab(t, dir, "furrow", args...)
+	out := lab(t, dir, "furrow", "epic", "add", title, "--json")
 	var row addRow
 	if err := json.Unmarshal(out, &row); err != nil || row.ID == "" {
 		t.Fatalf("epic add %q: undecodable %q (%v)", title, out, err)
@@ -38,10 +38,16 @@ func labEpic(t *testing.T, dir, title string, repos ...string) string {
 	return row.ID
 }
 
+// labMember files an unfinished task under the box, which is what makes the box
+// use lab/lab (labAdd's repo).
+func labMember(t *testing.T, dir, epic string) string {
+	t.Helper()
+	return labAdd(t, dir, "箱の仕事", "-e", epic, "--lane", "backlog")
+}
+
 // wantKind asserts furrow refused with a specific error kind. The kind is the
 // documented branch key (`furrow vocab error-kinds`); asserting only "err !=
-// nil" let a test pass on the WRONG refusal — the repo-less activate case was
-// green while furrow was really answering epic-active-clash.
+// nil" lets a test pass on the WRONG refusal.
 func wantKind(t *testing.T, err error, kind string) {
 	t.Helper()
 	if err == nil {
@@ -57,6 +63,7 @@ func wantKind(t *testing.T, err error, kind string) {
 }
 
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	p, dir := newLabProvider(t)
 	labAdd(t, dir, "種タスク") // seeds lab/lab as a known repo
@@ -66,7 +73,7 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	// `add` does.
 	const dashTitle = "-r は flag ではなく箱の名前"
 	id, err := p.EpicAdd(dashTitle, board.EpicAddOptions{
-		Goal: "最初のゴール", Labels: []string{"tui"}, Repos: []string{"lab/lab"},
+		Goal: "最初のゴール", Labels: []string{"tui"},
 	})
 	if err != nil {
 		t.Fatalf("epic add %q: %v", dashTitle, err)
@@ -81,20 +88,20 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	if got.Title != dashTitle {
 		t.Errorf("title landed as %q, want %q", got.Title, dashTitle)
 	}
-	if got.Goal != "最初のゴール" || !contains(got.Labels, "tui") || !contains(got.Repos, "lab/lab") {
+	if got.Goal != "最初のゴール" || !contains(got.Labels, "tui") {
 		t.Errorf("add options did not map: %+v", got)
 	}
-	if got.Active {
-		t.Error("a new box must never be active — opening one is a separate act")
+	if !got.Lane.Default || got.Lane.Active {
+		t.Errorf("a new box is in %+v, want the board's default epic lane — opening one is a separate act", got.Lane)
+	}
+	if len(got.Repos)+len(got.MemberRepos) != 0 {
+		t.Errorf("a box with no task has repos %v / %v, want none", got.Repos, got.MemberRepos)
 	}
 
-	// One `epic set` carries the whole patch. --standing/--pinned are bools, so
-	// they must be spelled as ONE token (`--standing=false`): the space form is
-	// exit 2 ("accepts 1 arg(s), received 2").
+	// One `epic set` carries the whole patch.
 	title, goal := "改名した箱", ""
-	yes, no := true, false
 	if err := p.EpicSet(id, board.EpicPatch{
-		Title: &title, Goal: &goal, Standing: &yes, Pinned: &no,
+		Title: &title, Goal: &goal,
 		AddLabels: []string{"box"}, RmLabels: []string{"tui"},
 		SetMeta: map[string]string{"origin": "contract", "zzz": "last"},
 	}); err != nil {
@@ -109,10 +116,6 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 		t.Errorf("title = %q, want %q", got.Title, title)
 	case got.Goal != "":
 		t.Errorf(`goal = %q, want "" — --clear-goal is furrow's clear`, got.Goal)
-	case !got.Standing:
-		t.Error("--standing=true did not land")
-	case got.Pinned:
-		t.Error("--pinned=false did not land")
 	case !contains(got.Labels, "box") || contains(got.Labels, "tui"):
 		t.Errorf("labels = %v, want [box]", got.Labels)
 	case got.Meta["origin"] != "contract" || got.Meta["zzz"] != "last":
@@ -130,40 +133,6 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 		t.Error("--rm-meta left the key behind")
 	}
 
-	// The repo flags are --add-repo/--rm-repo: swapping them for anything else
-	// rode the whole suite green before this case existed, and repos are what
-	// decides whether a box can be activated at all.
-	if err := p.EpicSet(id, board.EpicPatch{AddRepos: []string{"lab/other"}}); err != nil {
-		t.Fatalf("epic set --add-repo: %v", err)
-	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	if got := p.Board().Epic(id).Repos; !contains(got, "lab/other") || !contains(got, "lab/lab") {
-		t.Errorf("repos = %v, want both after --add-repo", got)
-	}
-	if err := p.EpicSet(id, board.EpicPatch{RmRepos: []string{"lab/other"}}); err != nil {
-		t.Fatalf("epic set --rm-repo: %v", err)
-	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	if got := p.Board().Epic(id).Repos; contains(got, "lab/other") {
-		t.Errorf("repos = %v, want lab/other detached", got)
-	}
-
-	// --pinned=true, not just the false half: hard-coding the flag rode green.
-	yesPinned := true
-	if err := p.EpicSet(id, board.EpicPatch{Pinned: &yesPinned}); err != nil {
-		t.Fatalf("epic set --pinned=true: %v", err)
-	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	if !p.Board().Epic(id).Pinned {
-		t.Error("--pinned=true did not land")
-	}
-
 	// An empty patch never reaches furrow: `epic set` with no change flag is
 	// exit 2, so a no-op gesture would report a store error.
 	if err := p.EpicSet(id, board.EpicPatch{}); err == nil {
@@ -178,81 +147,263 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 }
 
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
-func TestContractEpicActivateHoldsOneSlotPerRepo(t *testing.T) {
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractEpicMoveHoldsTheLimitPerRepo(t *testing.T) {
 	p, dir := newLabProvider(t)
-	labAdd(t, dir, "種タスク")
-	first := labEpic(t, dir, "先に開く箱", "lab/lab")
-	second := labEpic(t, dir, "あとから開こうとする箱", "lab/lab")
-	orphan := labEpic(t, dir, "repo を持たない箱")
+	reload := func() *board.Board {
+		t.Helper()
+		if err := p.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		return p.Board()
+	}
+	reload()
+	limit := p.Board().EpicRules().MaxActivePerRepo
+	if limit < 1 {
+		t.Fatalf("premise: a fresh store has a limit, got %d", limit)
+	}
+	active := roleLane(t, p.Board(), func(l board.EpicLane) bool { return l.Active })
+	open := roleLane(t, p.Board(), func(l board.EpicLane) bool { return l.Default })
 
-	const reason = "contract: 誰が頼んだかの記録"
-	if err := p.EpicActivate(first, reason); err != nil {
-		t.Fatalf("activate %s: %v", first, err)
+	// As many boxes as the limit allows, then one more.
+	const reason = "- contract: 誰が頼んだかの記録" // the dash must not read as a flag
+	var boxes []string
+	for i := range limit + 1 {
+		id := labEpic(t, dir, fmt.Sprintf("箱 %d", i))
+		labMember(t, dir, id)
+		boxes = append(boxes, id)
 	}
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
+	last := boxes[limit]
+	for _, id := range boxes[:limit] {
+		if _, err := p.EpicMove(id, active, reason); err != nil {
+			t.Fatalf("move %s to %s: %v", id, active, err)
+		}
 	}
-	if e := p.Board().Epic(first); e == nil || !e.Active {
-		t.Fatalf("%s did not become active", first)
+	b := reload()
+	for _, id := range boxes[:limit] {
+		if e := b.Epic(id); !e.Lane.Active || !contains(e.Repos, "lab/lab") || !contains(e.MemberRepos, "lab/lab") {
+			t.Fatalf("%s after the move: %+v, want it active and using lab/lab", id, e)
+		}
 	}
 
-	// --note is the whole point of collecting one: furrow appends it to the
-	// box's own body as the activation record, which is what keeps a switch
-	// visible to the next session. Dropping the flag rode the suite green.
-	// The path is this test's own t.TempDir() plus an id furrow just minted (G304).
-	body, err := os.ReadFile(filepath.Join(dir, ".furrow", "bodies", first+".md")) //nolint:gosec // G304: the test's own tempdir
+	// --note is the whole point of collecting one: it ends the line furrow
+	// leaves in the box's own body, which is what keeps a move visible to the
+	// next session.
+	if body := b.Epic(boxes[0]).Body; !strings.Contains(body, open+" → "+active+" — "+reason) {
+		t.Errorf("the move and its reason are not in the box's body:\n%s", body)
+	}
+
+	// The rule ridge must never present as a toggle: one box past the limit is
+	// REFUSED, not swapped in. The KIND matters — the overlay's precondition
+	// line exists to predict exactly this one, so the two must agree.
+	if repo, holders := b.ActiveClash(last); repo != "lab/lab" || len(holders) != limit {
+		t.Errorf("ActiveClash(%s) = %q %v, want lab/lab held by %v", last, repo, holders, boxes[:limit])
+	}
+	_, err := p.EpicMove(last, active, "")
+	wantKind(t, err, "epic-active-clash")
+	b = reload()
+	if e := b.Epic(last); e.Lane.Active {
+		t.Error("the refused move landed anyway")
+	}
+	for _, id := range boxes[:limit] {
+		if !b.Epic(id).Lane.Active {
+			t.Errorf("the refused move took %s's place", id)
+		}
+	}
+
+	// A box with no task uses no repo, so no limit stops it.
+	bare := labEpic(t, dir, "task を持たない箱")
+	if _, err := p.EpicMove(bare, active, ""); err != nil {
+		t.Errorf("a box using no repo: %v", err)
+	}
+	if _, err := p.EpicMove(bare, "no-such-lane", ""); err == nil {
+		t.Error("an unknown lane was accepted")
+	} else {
+		wantKind(t, err, "unknown-lane")
+	}
+
+	// Leaving the active lane frees the slot. The answer names the box to return
+	// to, the last one that left before it: none on the first departure.
+	first, err := p.EpicMove(boxes[0], open, "")
 	if err != nil {
-		t.Fatalf("reading %s's body: %v", first, err)
+		t.Fatalf("move %s back: %v", boxes[0], err)
 	}
-	if !strings.Contains(string(body), reason) {
-		t.Errorf("the activation reason is not in the box's body:\n%s", body)
+	if first.Previous.ID != "" || first.LeftOpen != nil {
+		t.Errorf("report = %+v, want nothing to return to and nothing disclosed", first)
 	}
-
-	// The rule ridge must never present as a toggle: a second box for the same
-	// repo is REFUSED, not swapped in. The KIND matters — the overlay's
-	// precondition line exists to predict exactly this one.
-	wantKind(t, p.EpicActivate(second, ""), "epic-active-clash")
-	if err := p.Reload(); err != nil {
-		t.Fatal(err)
-	}
-	if e := p.Board().Epic(first); e == nil || !e.Active {
-		t.Error("the refused activate stole the incumbent's slot")
-	}
-	if e := p.Board().Epic(second); e == nil || e.Active {
-		t.Error("the refused activate marked the second box active anyway")
-	}
-
-	// A repo-less box cannot be activated at all: it would bypass the count.
-	// A DIFFERENT kind, which is why the overlay says "attach a repo first"
-	// rather than naming an incumbent.
-	if e := p.Board().Epic(orphan); e == nil || len(e.Repos) != 0 {
-		t.Fatalf("setup: %s should name no repo, got %+v", orphan, e)
-	}
-	wantKind(t, p.EpicActivate(orphan, ""), "validation")
-
-	// deactivate frees the slot and answers with the previous-active
-	// suggestion, computed fresh from the activation log.
-	if _, err := p.EpicDeactivate(first); err != nil {
-		t.Fatalf("deactivate %s: %v", first, err)
-	}
-	if err := p.EpicActivate(second, ""); err != nil {
+	if _, err := p.EpicMove(last, active, ""); err != nil {
 		t.Fatalf("the slot was not freed: %v", err)
 	}
-	prev, err := p.EpicDeactivate(second)
+	second, err := p.EpicMove(last, open, "")
 	if err != nil {
-		t.Fatalf("deactivate %s: %v", second, err)
+		t.Fatal(err)
 	}
-	if prev.ID != first {
-		t.Errorf("previous = %+v, want %s — the suggestion comes from the activation log", prev, first)
+	if second.Previous.ID != boxes[0] {
+		t.Errorf("previous = %+v, want %s", second.Previous, boxes[0])
+	}
+}
+
+// roleLane is the name of the board's epic lane that has the role.
+func roleLane(t *testing.T, b *board.Board, has func(board.EpicLane) bool) string {
+	t.Helper()
+	for _, l := range b.EpicLanes() {
+		if has(l) {
+			return l.Name
+		}
+	}
+	t.Fatalf("no epic lane has the role: %+v", b.EpicLanes())
+	return ""
+}
+
+// The names of the epic lanes are the board's own. On a board that renamed
+// every one of them — and gave the word `active` to the lane where finished
+// boxes go — the box still opens, comes back and closes.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractEpicLanesAreReadByRole(t *testing.T) {
+	p, dir := newLabProvider(t)
+	renameEpicLanes(t, dir)
+	id := labEpic(t, dir, "名前の違う棚の箱")
+	labMember(t, dir, id)
+	reload := func() *board.EpicInfo {
+		t.Helper()
+		if err := p.Reload(); err != nil {
+			t.Fatal(err)
+		}
+		return p.Board().Epic(id)
+	}
+	if e := reload(); e.Lane != (board.EpicLane{Name: "あとで", Default: true}) {
+		t.Fatalf("a new box is in %+v, want the default lane あとで", e.Lane)
+	}
+	var names []string
+	for _, l := range p.Board().EpicLanes() {
+		names = append(names, l.Name)
+	}
+	if got := strings.Join(names, " "); got != "いま 次 あとで 常設 active 見送り" {
+		t.Errorf("lanes = %s, want the board's own order", got)
+	}
+	if _, err := p.EpicMove(id, "いま", ""); err != nil {
+		t.Fatal(err)
+	}
+	if e := reload(); !e.Lane.Active || e.Lane.Closed {
+		t.Errorf("in いま the box reads %+v, want active", e.Lane)
+	}
+	if _, err := p.EpicMove(id, "次", ""); err != nil {
+		t.Fatal(err)
+	}
+	if e := reload(); e.Lane != (board.EpicLane{Name: "次"}) {
+		t.Errorf("in 次 the box reads %+v, want a lane with no role", e.Lane)
+	}
+	if _, err := p.EpicDone(id); err != nil {
+		t.Fatal(err)
+	}
+	if e := reload(); e.Lane != (board.EpicLane{Name: "active", Done: true, Closed: true}) || e.ClosedAt.IsZero() {
+		t.Errorf("done left the box in %+v (closed %v), want the done lane", e.Lane, e.ClosedAt)
+	}
+	if n := len(p.Board().Epics()); n != 0 {
+		t.Errorf("%d open box(es), want none: the lane called active is a closed one", n)
+	}
+}
+
+// The whole road through the program: the keys a user presses to open a box for
+// work and to bring it back, against the real store, on a board with furrow's
+// own epic lanes and on one that renamed them all.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractProgramMovesABoxToActiveAndBack(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		prepare func(*testing.T, string)
+	}{
+		{"furrow's lanes", func(*testing.T, string) {}},
+		{"renamed lanes", renameEpicLanes},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, dir := newLabProvider(t)
+			tc.prepare(t, dir)
+			id := labEpic(t, dir, "動かす箱")
+			labMember(t, dir, id)
+			if err := p.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			// The overview's one box, its overlay, the lane row, then the walk
+			// from the lane the box is in to the one wanted, ⏎, the reason, ⏎.
+			move := func(has func(board.EpicLane) bool, reason string) {
+				t.Helper()
+				from, to := 0, 0
+				for i, l := range p.Board().EpicLanes() {
+					if l.Name == p.Board().Epic(id).Lane.Name {
+						from = i
+					}
+					if has(l) {
+						to = i
+					}
+				}
+				walk := strings.Repeat("j", max(0, to-from)) + strings.Repeat("k", max(0, from-to))
+				in := strings.NewReader("Emjj\r" + walk + "\r" + reason + "\r\x03")
+				var out bytes.Buffer
+				if _, err := tea.NewProgram(ui.New(p, ui.Options{}),
+					tea.WithInput(in), tea.WithOutput(&out),
+					tea.WithoutSignals(), tea.WithWindowSize(240, 50),
+				).Run(); err != nil {
+					t.Fatalf("program: %v", err)
+				}
+				if err := p.Reload(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			move(func(l board.EpicLane) bool { return l.Active }, "opened")
+			e := p.Board().Epic(id)
+			if !e.Lane.Active || !strings.Contains(e.Body, " → "+e.Lane.Name+" — opened") {
+				t.Fatalf("after the move the box is in %+v, record %q", e.Lane, e.Body)
+			}
+			move(func(l board.EpicLane) bool { return l.Default }, "parked")
+			if e := p.Board().Epic(id); !e.Lane.Default || !strings.Contains(e.Body, " → "+e.Lane.Name+" — parked") {
+				t.Fatalf("after the way back the box is in %+v, record %q", e.Lane, e.Body)
+			}
+		})
+	}
+}
+
+// renameEpicLanes gives the throwaway store epic lanes none of which has the
+// name ridge's fixture uses, except one that has it in another role.
+func renameEpicLanes(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, ".furrow", "config.toml")
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the test's own tempdir
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, rest, found := strings.Cut(string(raw), "\n[epic.lanes]\n")
+	_, tail, closed := strings.Cut(rest, "\n[archive]\n")
+	if !found || !closed {
+		t.Fatalf("premise: a fresh store's config has [epic.lanes], then [archive]:\n%s", raw)
+	}
+	cfg := head + `
+[epic.lanes]
+order = ["いま", "次", "あとで", "常設", "active", "見送り"]
+default = "あとで"
+active = "いま"
+standing = "常設"
+done = "active"
+closed = ["active", "見送り"]
+
+[archive]
+` + tail
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil { //nolint:gosec // G703: the test's own tempdir
+		t.Fatal(err)
 	}
 }
 
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicDepAddAndRm(t *testing.T) {
 	p, dir := newLabProvider(t)
 	labAdd(t, dir, "種タスク")
-	waiter := labEpic(t, dir, "あとで開く箱", "lab/lab")
-	blocker := labEpic(t, dir, "先に閉じる箱", "lab/lab")
+	waiter := labEpic(t, dir, "あとで開く箱")
+	blocker := labEpic(t, dir, "先に閉じる箱")
 
 	if err := p.EpicDepAdd(waiter, blocker); err != nil {
 		t.Fatalf("epic set --add-dep: %v", err)
@@ -300,20 +451,21 @@ func TestContractEpicDepAddAndRm(t *testing.T) {
 	}
 }
 
-// The lifecycle pair against the real CLI. `done` is in v4.0.0 but `reopen`
-// arrived only in v5.0.0, which is the release build.yml pins — on the older
-// pin this test fails with kind "validation" for `unknown command "reopen"`,
-// indistinguishable by Kind from a legitimate refusal, so the pin and this
-// test move together.
+// The close and the way back against the real CLI.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 // on PATH — which is CI's bite job, so the gate can never judge it there
-func TestContractEpicDoneAndReopenRoundTrip(t *testing.T) {
+func TestContractEpicDoneAndTheWayBack(t *testing.T) {
 	p, dir := newLabProvider(t)
-	labAdd(t, dir, "既存のタスク") // seeds lab/lab as a known repo
-	id := labEpic(t, dir, "閉じたり開いたりする箱", "lab/lab")
-	if err := p.EpicActivate(id, "契約テスト"); err != nil {
-		t.Fatalf("activate: %v", err)
+	id := labEpic(t, dir, "閉じたり開いたりする箱")
+	labMember(t, dir, id)
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	active := roleLane(t, p.Board(), func(l board.EpicLane) bool { return l.Active })
+	open := roleLane(t, p.Board(), func(l board.EpicLane) bool { return l.Default })
+	if _, err := p.EpicMove(id, active, "契約テスト"); err != nil {
+		t.Fatalf("move to %s: %v", active, err)
 	}
 
 	if _, err := p.EpicDone(id); err != nil {
@@ -323,35 +475,44 @@ func TestContractEpicDoneAndReopenRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := p.Board().Epic(id)
-	if box == nil || box.Closed.IsZero() {
-		t.Fatalf("a closed box must reach the snapshot WITH its stamp: %+v", box)
-	}
-	// Closing an ACTIVE box vacates the slot in the same write. ridge shows
-	// the flag, so a stale `active: yes` on a closed box would be a lie the
-	// overlay renders.
-	if box.Active {
-		t.Error("furrow clears the active flag when it closes the box; the snapshot kept it")
+	if box == nil || !box.Lane.Done || !box.Lane.Closed || box.ClosedAt.IsZero() {
+		t.Fatalf("a closed box must reach the snapshot in the done lane WITH its stamp: %+v", box)
 	}
 	for _, e := range p.Board().Epics() {
 		if e.ID == id {
 			t.Error("a closed box must stay out of the default population")
 		}
 	}
+	// Closing a closed box again changes nothing and is not a refusal.
+	if _, err := p.EpicDone(id); err != nil {
+		t.Errorf("a second epic done: %v, want exit 0", err)
+	}
 
-	if err := p.EpicReopen(id); err != nil {
-		t.Fatalf("epic reopen: %v", err)
+	// The other closed lanes disclose what a close leaves open as `epic done`
+	// does.
+	dropped := roleLane(t, p.Board(), func(l board.EpicLane) bool { return l.Closed && !l.Done })
+	other := labEpic(t, dir, "見送る箱")
+	left := labMember(t, dir, other)
+	res, err := p.EpicMove(other, dropped, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.LeftOpen) != 1 || res.LeftOpen[0].ID != left {
+		t.Errorf("left open = %+v, want %s", res.LeftOpen, left)
+	}
+
+	if _, err := p.EpicMove(id, open, ""); err != nil {
+		t.Fatalf("the way back: %v", err)
 	}
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	box = p.Board().Epic(id)
-	if box == nil || !box.Closed.IsZero() {
-		t.Fatalf("reopen must clear the stamp: %+v", box)
+	if box == nil || box.Lane.Closed || !box.ClosedAt.IsZero() {
+		t.Fatalf("an open box must carry no stamp: %+v", box)
 	}
-	// The half a "it is open again" assertion would miss: furrow reopens
-	// INACTIVE, and ridge must not grow a second write that re-activates.
-	if box.Active {
-		t.Error("reopen re-activated the box; furrow never chains the two")
+	if box.Lane.Name != open {
+		t.Errorf("lane = %s, want %s and no other", box.Lane.Name, open)
 	}
 	back := false
 	for _, e := range p.Board().Epics() {
@@ -360,21 +521,9 @@ func TestContractEpicDoneAndReopenRoundTrip(t *testing.T) {
 	if !back {
 		t.Error("a reopened box must return to the default population")
 	}
-
-	// Both no-op directions are refusals, not silent successes, and the KIND
-	// is what a caller may branch on.
-	if _, err := p.EpicDone(id); err != nil {
-		t.Fatalf("closing an open box must still work: %v", err)
-	}
-	_, err := p.EpicDone(id)
-	wantKind(t, err, "validation")
-	if err := p.EpicReopen(id); err != nil {
-		t.Fatalf("reopening a closed box must work: %v", err)
-	}
-	wantKind(t, p.EpicReopen(id), "validation")
 }
 
-// The decode must keep null and [] apart (board.EpicClose.LeftOpen says why)
+// The decode must keep null and [] apart (board.EpicMoveReport.LeftOpen says why)
 // and map every row field.
 func TestEpicDoneEnvelopeKeepsNullAndEmptyOpenMembersApart(t *testing.T) {
 	decode := func(raw string) epicEnvelope {
@@ -401,40 +550,89 @@ func TestEpicDoneEnvelopeKeepsNullAndEmptyOpenMembersApart(t *testing.T) {
 	}
 }
 
+// The adapter's reading of the epic vocabulary, over a board no furrow default
+// would write: roles come from the epic_* keys, one lane may hold two, and a
+// board without a standing lane answers "", which must not mark the lane-less.
+func TestEpicRulesComeFromTheRoleKeys(t *testing.T) {
+	var cfg boardJSON
+	if err := json.Unmarshal([]byte(`{"epic_lanes":["いま","active","やめた"],"epic_default_lane":"active","epic_active_lane":"いま","epic_standing_lane":"","epic_done_lane":"やめた","epic_closed_lanes":["やめた"],"epic_max_active_per_repo":0}`), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	rules := epicRulesFrom(cfg)
+	want := []board.EpicLane{
+		{Name: "いま", Active: true}, {Name: "active", Default: true}, {Name: "やめた", Done: true, Closed: true},
+	}
+	if !slices.Equal(rules.Lanes, want) || rules.MaxActivePerRepo != 0 {
+		t.Errorf("rules = %+v, want %+v and no limit", rules, want)
+	}
+	// A lane the board does not configure keeps its name and has no role.
+	if got := (epicJSON{ID: "e-x", Lane: "standing"}).toEpicInfo(rules).Lane; got != (board.EpicLane{Name: "standing"}) {
+		t.Errorf("an unconfigured lane = %+v, want the bare name", got)
+	}
+}
+
+// Which lanes ignore a start date is read off the rows, since `furrow board`
+// does not say: an actionable row whose start is ahead proves its lane does.
+func TestStartIgnoringLanesAreReadOffTheRows(t *testing.T) {
+	now := time.Date(2026, 9, 1, 3, 0, 0, 0, time.UTC)
+	defer board.SetClock(func() time.Time { return now }, nil)()
+	ahead, past := now.Add(time.Hour), now.Add(-time.Hour)
+	lanes := []board.Lane{{Name: "backlog"}, {Name: "ready"}, {Name: "doing"}, {Name: "done"}}
+	markStartIgnored(lanes, []taskJSON{
+		{Lane: "backlog", Start: &ahead},
+		{Lane: "ready", Start: &past, Actionable: true},
+		{Lane: "ready", Actionable: true},
+		{Lane: "doing", Start: &ahead, Actionable: true},
+		{Lane: "gone", Start: &ahead, Actionable: true},
+	})
+	for _, l := range lanes {
+		if l.StartIgnored != (l.Name == "doing") {
+			t.Errorf("%s: StartIgnored = %t — only doing holds a row that proves it", l.Name, l.StartIgnored)
+		}
+	}
+}
+
 // The waiting state against the real CLI (furrow #321, in the v6.0.0 pin):
 // `epic ls --json` carries waiting {until, task} once no member is open and a
 // member parked in a due-tracked lane has a due still ahead — the `waiting`
 // lane on the shipped config, where icebox sits in [due].ignore_lanes and
 // counts for nothing, and "ahead" is the instant, not the day. ridge copies
-// the pair and never re-derives it; the four boxes seed the rule's every part.
+// the pair and never re-derives it; the four boxes seed the rule's every part,
+// and a fifth waits on a start.
 //
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 // on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicWaitingReachesTheSnapshot(t *testing.T) {
 	p, dir := newLabProvider(t)
-	waits := labEpic(t, dir, "熟成を待つ箱", "lab/lab")
+	waits := labEpic(t, dir, "熟成を待つ箱")
 	fin := labAdd(t, dir, "仕込んだ一枚", "-e", waits)
 	lab(t, dir, "furrow", "done", fin)
 	parked := labAdd(t, dir, "天地返しの一枚", "-e", waits, "--due", "2027-03-31")
 	lab(t, dir, "furrow", "set", parked, "--lane", "waiting")
 
-	iced := labEpic(t, dir, "icebox に due を置いた箱", "lab/lab")
+	iced := labEpic(t, dir, "icebox に due を置いた箱")
 	cold := labAdd(t, dir, "凍った一枚", "-e", iced, "--due", "2027-03-31")
 	lab(t, dir, "furrow", "set", cold, "--lane", "icebox")
 
-	busy := labEpic(t, dir, "まだ開いている箱", "lab/lab")
+	busy := labEpic(t, dir, "まだ開いている箱")
 	labAdd(t, dir, "残る一枚", "-e", busy, "--lane", "backlog")
 	late := labAdd(t, dir, "待つ一枚", "-e", busy, "--due", "2027-03-31")
 	lab(t, dir, "furrow", "set", late, "--lane", "waiting")
 
-	past := labEpic(t, dir, "due が過ぎた箱", "lab/lab")
+	past := labEpic(t, dir, "due が過ぎた箱")
 	gone := labAdd(t, dir, "過ぎた一枚", "-e", past, "--due", "2020-01-31")
 	lab(t, dir, "furrow", "set", gone, "--lane", "waiting")
+
+	begins := labEpic(t, dir, "着手日を待つ箱")
+	later := labAdd(t, dir, "まだ始められない一枚", "-e", begins, "--lane", "backlog", "--start", "2027-03-31")
 
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}
 	b := p.Board()
+	if x, tk := b.Epic(begins), b.Task(later); x == nil || x.WaitTask != later || !x.WaitUntil.Equal(tk.Start) || tk.Start.IsZero() {
+		t.Errorf("%s must wait on %s until its start: %+v", begins, later, x)
+	}
 	e := b.Epic(waits)
 	if e == nil || e.WaitTask != parked || e.WaitUntil.IsZero() {
 		t.Fatalf("%s must reach the snapshot waiting on %s: %+v", waits, parked, e)
@@ -464,7 +662,7 @@ func TestContractEpicWaitingReachesTheSnapshot(t *testing.T) {
 // on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicDoneDisclosesTheMembersLeftOpen(t *testing.T) {
 	p, dir := newLabProvider(t)
-	id := labEpic(t, dir, "開いたまま閉じる箱", "lab/lab")
+	id := labEpic(t, dir, "開いたまま閉じる箱")
 	open := labAdd(t, dir, "残る一枚", "-e", id, "--lane", "backlog")
 	wip := labAdd(t, dir, "進行中の一枚", "-e", id, "--lane", "in-progress")
 	recur := labAdd(t, dir, "毎週の一枚", "-e", id, "--repeat", "weekly", "--due", "2026-10-02")
@@ -513,7 +711,7 @@ func TestContractEpicDoneDisclosesTheMembersLeftOpen(t *testing.T) {
 		t.Errorf("the gate counted %v but furrow disclosed %v — the two sets must be one", gate, disclosed)
 	}
 
-	empty := labEpic(t, dir, "空の箱", "lab/lab")
+	empty := labEpic(t, dir, "空の箱")
 	res, err = p.EpicDone(empty)
 	if err != nil {
 		t.Fatalf("epic done on an empty box: %v", err)
@@ -531,7 +729,7 @@ func TestContractEpicDoneDisclosesTheMembersLeftOpen(t *testing.T) {
 // on PATH — which is CI's bite job, so the gate can never judge it there
 func TestContractEpicBodyAndNoteRoundTrip(t *testing.T) {
 	p, dir := newLabProvider(t)
-	box := labEpic(t, dir, "記録を持つ箱", "lab/lab")
+	box := labEpic(t, dir, "記録を持つ箱")
 	if err := p.Reload(); err != nil {
 		t.Fatal(err)
 	}

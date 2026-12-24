@@ -55,7 +55,6 @@ func (p *liveQueryProvider) PersistDepAdd(_, _ string) error                    
 func (p *liveQueryProvider) PersistDepRm(_, _ string) error                     { return nil }
 func (p *liveQueryProvider) Add(string, board.AddOptions) (string, error)       { return "", nil }
 func (p *liveQueryProvider) EpicSet(string, board.EpicPatch) error              { return nil }
-func (p *liveQueryProvider) EpicActivate(_, _ string) error                     { return nil }
 func (p *liveQueryProvider) EpicDepAdd(_, _ string) error                       { return nil }
 func (p *liveQueryProvider) EpicDepRm(_, _ string) error                        { return nil }
 
@@ -79,14 +78,13 @@ func (p *liveQueryProvider) EpicAdd(string, board.EpicAddOptions) (string, error
 	return "e-new", nil
 }
 
-func (p *liveQueryProvider) EpicDeactivate(string) (board.EpicPrevious, error) {
-	return board.EpicPrevious{}, nil
+func (p *liveQueryProvider) EpicMove(_, _, _ string) (board.EpicMoveReport, error) {
+	return board.EpicMoveReport{}, nil
 }
 
-func (p *liveQueryProvider) EpicDone(string) (board.EpicClose, error) {
-	return board.EpicClose{}, nil
+func (p *liveQueryProvider) EpicDone(string) (board.EpicMoveReport, error) {
+	return board.EpicMoveReport{}, nil
 }
-func (p *liveQueryProvider) EpicReopen(string) error { return nil }
 
 func liveModel(t *testing.T) (*Model, *liveQueryProvider) {
 	t.Helper()

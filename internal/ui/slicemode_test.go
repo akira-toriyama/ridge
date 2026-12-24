@@ -89,33 +89,34 @@ func TestSliceEpicRowsCarryProgressAndClickSelects(t *testing.T) {
 	press(m, "s")
 	m.sliceField = sliceEpic
 	rows := m.sliceRows()
-	if len(rows) != 6 || rows[0].value != "e-fw2m" {
+	if len(rows) != 6 || rows[1].value != "e-fw2m" {
 		t.Fatalf("epic rows = %+v", rows)
 	}
-	if !strings.Contains(rows[0].text(), "6/18") {
-		t.Errorf("the epic row must carry the store's progress: %q", rows[0].text())
+	if !strings.Contains(rows[1].text(), "6/18") {
+		t.Errorf("the epic row must carry the store's progress: %q", rows[1].text())
 	}
 	// The dep readout: →N is furrow's derived open_deps, verbatim.
 	// e-fw2m waits on the open e-p3dx; e-c4mt declares THREE deps but furrow
 	// resolved two away — e-2b7h is closed and e-x0k9 resolves to nothing —
 	// so both rows read →1, and the dep-less e-p3dx row carries no arrow.
-	for i, want := range map[int]string{0: "6/18 →1", 3: "0/1 →1"} {
+	for i, want := range map[int]string{1: "6/18 →1", 2: "0/1 →1"} {
 		if !strings.Contains(rows[i].text(), want) {
 			t.Errorf("epic row %d = %q, want it to contain %q", i, rows[i].text(), want)
 		}
 	}
 	// On the SUFFIX, not the whole row: this box's title is 常備菜ライン 2026
 	// 夏→秋, and now that the row wraps, its own arrow is on screen.
-	if strings.Contains(rows[1].suffix, "→") {
-		t.Errorf("e-p3dx has no deps; its row must carry no arrow: %q", rows[1].suffix)
+	if rows[5].value != "e-p3dx" || strings.Contains(rows[5].suffix, "→") {
+		t.Errorf("e-p3dx has no deps; its row must carry no arrow: %+v", rows[5])
 	}
 	// The stuck epic keeps its marker alongside the new suffix grammar.
-	if !strings.Contains(rows[2].text(), "0/2 !") {
-		t.Errorf("the stuck epic row must keep its marker: %q", rows[2].text())
+	if !strings.Contains(rows[0].text(), "0/2 !") {
+		t.Errorf("the stuck epic row must keep its marker: %q", rows[0].text())
 	}
 
-	// A click on the first value row selects it.
-	if c := m.sliceClick(3, sliceRowTop); c != nil {
+	// A click on a value row selects it: the second one, under the first's two
+	// lines.
+	if c := m.sliceClick(3, sliceRowTop+len(rows[0].lines)); c != nil {
 		t.Fatal("mock slice click must apply synchronously")
 	}
 	if m.sliceVal != "e-fw2m" || m.effectiveQuery() != "epic:e-fw2m" {
@@ -458,20 +459,27 @@ func TestSliceTermQuotesCommas(t *testing.T) {
 	}
 }
 
-// The epic row's grammar, after the lifecycle moved out of the suffix: the
-// mark LEADS at a fixed column and is drawn before the title is ever cut,
-// `◆` stays additive so a closed-and-pinned box can still say both, and the
-// title is the only segment that yields.
-func TestSliceEpicRowsLeadWithTheLifecycleMark(t *testing.T) {
+// The epic row's grammar: the lane's mark LEADS at a fixed column and is drawn
+// before the title is ever cut, and the title is the only segment that yields.
+// The lanes are ones no fixture has, so a mark picked by name would be wrong:
+// it comes from the role, and an open lane with none is told from the default.
+func TestSliceEpicRowsLeadWithTheLanesMark(t *testing.T) {
 	shut := time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)
+	rules := board.EpicRules{Lanes: []board.EpicLane{
+		{Name: "いま", Active: true}, {Name: "次"}, {Name: "あとで", Default: true},
+		{Name: "常設", Standing: true}, {Name: "active", Done: true, Closed: true},
+	}}
+	in := func(name string) board.EpicLane { return *rules.Lane(name) }
 	boxes := []board.EpicInfo{
-		{ID: "e-act", Title: "動いている箱", Active: true, Done: 1, Total: 3},
-		{ID: "e-pin", Title: "留めてある箱", Pinned: true, Done: 0, Total: 2},
-		{ID: "e-both", Title: "閉じたが留めてある箱", Pinned: true, Closed: shut},
-		{ID: "e-long", Title: "ridge: TUI v2 — furrow parity・俯瞰・時間軸・保存ビュー", Done: 15, Total: 18, Stuck: true},
+		{ID: "e-act", Title: "動いている箱", Lane: in("いま"), Done: 1, Total: 3},
+		{ID: "e-next", Title: "次に開く箱", Lane: in("次"), Done: 0, Total: 2},
+		{ID: "e-shut", Title: "閉じた箱", Lane: in("active"), ClosedAt: shut},
+		{ID: "e-long", Title: "ridge: TUI v2 — furrow parity・俯瞰・時間軸・保存ビュー", Lane: in("あとで"), Done: 15, Total: 18, Stuck: true},
+		{ID: "e-stand", Title: "常設の箱", Lane: in("常設")},
+		{ID: "e-odd", Title: "知らない棚の箱", Lane: board.EpicLane{Name: "someday"}},
 	}
 	m := boardModel(t, 240, 50)
-	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, rules, boxes, true, "")
 	m.recompute()
 	m.sliceField, m.sliceEpicAll = sliceEpic, true
 
@@ -479,17 +487,16 @@ func TestSliceEpicRowsLeadWithTheLifecycleMark(t *testing.T) {
 	if len(rows) != len(boxes) {
 		t.Fatalf("got %d epic rows, want %d", len(rows), len(boxes))
 	}
-	for i, want := range []string{glyphEpicActive + " ", "  ", glyphDone + " ", "  "} {
+	for i, want := range []string{glyphEpicActive + " ", glyphEpicNamed + " ", glyphDone + " ", "  ", "  ", glyphUnknown + " "} {
 		if rows[i].mark != want {
 			t.Errorf("%s leads with %q, want %q", boxes[i].ID, rows[i].mark, want)
 		}
 		if !strings.HasPrefix(rows[i].lines[0], want) {
 			t.Errorf("%s renders %q, want it to lead with %q", boxes[i].ID, rows[i].lines[0], want)
 		}
-	}
-	// furrow keeps `pinned` when it closes a box, so the row must say both.
-	if !rows[2].closed || !strings.Contains(rows[2].suffix, glyphEpicPinned) {
-		t.Errorf("a closed pinned box lost one of its two marks: %+v", rows[2])
+		if rows[i].closed != (boxes[i].ID == "e-shut") {
+			t.Errorf("%s: closed = %t", boxes[i].ID, rows[i].closed)
+		}
 	}
 	// The suffix is measured first and never truncated; the title yields.
 	if !strings.HasSuffix(rows[3].text(), "15/18 "+glyphWIPOver) {
@@ -574,13 +581,13 @@ func rawPanelLine(t *testing.T, m *Model, sub string) string {
 func TestSlicePanelStylesTheLifecycleAndTheClosedRow(t *testing.T) {
 	shut := time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)
 	boxes := []board.EpicInfo{
-		{ID: "e-act", Title: "動いている箱", Active: true, Done: 1, Total: 3},
+		{ID: "e-act", Title: "動いている箱", Lane: board.FixtureEpicLane("active"), Done: 1, Total: 3},
 		{ID: "e-stuck", Title: "詰まった箱", Done: 0, Total: 4, Stuck: true},
-		{ID: "e-shut", Title: "閉じた箱", Closed: shut, Done: 2, Total: 2},
-		{ID: "e-both", Title: "閉じたのに詰まった箱", Closed: shut, Done: 2, Total: 5, Stuck: true},
+		{ID: "e-shut", Title: "閉じた箱", Lane: board.FixtureEpicLane("achieved"), ClosedAt: shut, Done: 2, Total: 2},
+		{ID: "e-both", Title: "閉じたのに詰まった箱", Lane: board.FixtureEpicLane("achieved"), ClosedAt: shut, Done: 2, Total: 5, Stuck: true},
 	}
 	m := boardModel(t, 240, 50)
-	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
 	m.recompute()
 	m.relayout()
 	m.toggleSlice()
@@ -616,6 +623,13 @@ func TestSlicePanelStylesTheLifecycleAndTheClosedRow(t *testing.T) {
 	// closed row it recedes with everything else. Both were mutable to a bare
 	// string with the whole package still green.
 	m2 := boardModel(t, 240, 50)
+	m2.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), []board.EpicInfo{
+		{ID: "e-first", Title: "先頭の箱"},
+		{ID: "e-open", Title: "parking-lot", MemberRepos: []string{"tomo/joubisai"}},
+		{ID: "e-gone", Title: "parking-lot", MemberRepos: []string{"tomo/kyushu-trip"}, Lane: board.FixtureEpicLane("dropped"), ClosedAt: shut},
+	}, true, "")
+	m2.recompute()
+	m2.relayout()
 	m2.toggleSlice()
 	m2.sliceField, m2.sliceEpicAll = sliceEpic, true
 	m2.sliceIdx = 0 // clear of both repo rows
@@ -650,14 +664,14 @@ func TestSlicePanelFrameLinesAreExactlyTheirWidth(t *testing.T) {
 		{ID: "e-band", Title: "chord: action-keys 完成", Done: 0, Total: 1},
 		// The suffix at its worst: every optional piece, and counts past any
 		// real board. This is the row that reaches sliceRows' title floor.
-		{ID: "e-3", Title: "ridge: TUI v2 — furrow parity", Pinned: true,
+		{ID: "e-3", Title: "ridge: TUI v2 — furrow parity",
 			Done: 999999, Total: 999999, Stuck: true, Deps: []string{"e-1", "e-2"}, OpenDeps: []string{"e-1", "e-2"}},
 	}
 	for _, w := range []int{240, 400} {
 		for _, h := range []int{12, 24, 50} {
 			for _, axis := range []sliceField{sliceRepo, sliceLabel, sliceEpic} {
 				m := boardModel(t, w, h)
-				m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+				m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
 				m.recompute()
 				m.relayout()
 				m.toggleSlice()
@@ -708,11 +722,11 @@ func TestSliceEpicRowWrapsWithoutLosingCells(t *testing.T) {
 	boxes := []board.EpicInfo{
 		{ID: "e-plain", Title: title, Done: 1, Total: 2},
 		// Every optional piece at once: the suffix at its widest.
-		{ID: "e-loud", Title: title, Pinned: true, Done: 999, Total: 999, Stuck: true,
+		{ID: "e-loud", Title: title, Done: 999, Total: 999, Stuck: true,
 			Deps: []string{"e-plain"}, OpenDeps: []string{"e-plain"}},
 	}
 	m := boardModel(t, 240, 50)
-	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
 	m.recompute()
 	m.sliceField = sliceEpic
 
@@ -823,7 +837,7 @@ func TestSliceCursorScrollsOverMixedRowHeights(t *testing.T) {
 		m := boardModel(t, 240, h)
 		press(m, "s")
 		m.sliceField = sliceEpic
-		m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+		m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
 		m.recompute()
 		got := m.sliceRows()
 		if len(got[0].lines) != 1 || len(got[3].lines) != 2 {
@@ -860,7 +874,7 @@ func TestSliceReadoutNamesTheCursorRowInFull(t *testing.T) {
 	if !strings.Contains(line, full) {
 		t.Errorf("the readout does not carry the cursor row's whole title: %q", line)
 	}
-	if !strings.Contains(line, "6/18 done") || !strings.Contains(line, "repos tomo/kyushu-trip") {
+	if !strings.Contains(line, "0/2 done") || !strings.Contains(line, "repos tomo/kyushu-trip") {
 		t.Errorf("the readout lost furrow's own words for the box: %q", line)
 	}
 	// The note keeps the right end, and a refusal outranks the readout for it.
@@ -897,7 +911,7 @@ func TestSliceReadoutKeepsTheCountsUnderALongNote(t *testing.T) {
 		if lg.Width(line) > 240 {
 			t.Errorf("%d: the row is %d cells wide", cells, lg.Width(line))
 		}
-		if !strings.Contains(line, "6/18 done") {
+		if !strings.Contains(line, "0/2 done") {
 			t.Errorf("%d: the counts must lead what the note leaves: %q", cells, line)
 		}
 		if cells >= 184 && strings.Contains(line, full) {
@@ -958,23 +972,23 @@ func TestSliceWrappedRowIsDrawnAsOneRow(t *testing.T) {
 func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	long := "ridge: TUI v2 — furrow parity・俯瞰・時間軸・保存ビュー"
 	boxes := []board.EpicInfo{
-		{ID: "e-a", Title: "parking-lot", Repos: []string{"tomo/joubisai"}, Done: 1, Total: 4},
-		{ID: "e-b", Title: "parking-lot", Repos: []string{"tomo/kyushu-trip"}, Done: 1, Total: 4},
+		{ID: "e-a", Title: "parking-lot", MemberRepos: []string{"tomo/joubisai"}, Done: 1, Total: 4},
+		{ID: "e-b", Title: "parking-lot", MemberRepos: []string{"tomo/kyushu-trip"}, Done: 1, Total: 4},
 		// The title already opens with the repo: saying it twice is noise.
-		{ID: "e-c", Title: "ridge: TUI v2", Repos: []string{"akira-toriyama/ridge"}, Done: 2, Total: 3},
+		{ID: "e-c", Title: "ridge: TUI v2", MemberRepos: []string{"akira-toriyama/ridge"}, Done: 2, Total: 3},
 		// No room: the title fills the line, so the repo yields, not the title.
-		{ID: "e-d", Title: long, Repos: []string{"tomo/joubisai"}, Done: 2, Total: 3},
+		{ID: "e-d", Title: long, MemberRepos: []string{"tomo/joubisai"}, Done: 2, Total: 3},
 		// Several repos: name one and count the rest, as a card does.
-		{ID: "e-e", Title: "mandate", Repos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
+		{ID: "e-e", Title: "mandate", MemberRepos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
 		// Several repos AND a title that opens with the first: only the count
 		// of the others is left worth showing.
-		{ID: "e-f", Title: "joubisai", Repos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
+		{ID: "e-f", Title: "joubisai", MemberRepos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
 		// Wraps, but its continuation has cells to spare — the row the
 		// wrapped-row rule is actually about.
-		{ID: "e-w", Title: "夏休み自由研究 — 火起こしと星の観察", Repos: []string{"tomo/kyushu-trip"}, Done: 0, Total: 2},
+		{ID: "e-w", Title: "夏休み自由研究 — 火起こしと星の観察", MemberRepos: []string{"tomo/kyushu-trip"}, Done: 0, Total: 2},
 	}
 	m := boardModel(t, 240, 50)
-	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, boxes, true, "")
+	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
 	m.recompute()
 	m.sliceField = sliceEpic
 	rows := m.sliceRows()
@@ -1009,9 +1023,9 @@ func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	// 14 cells — deriving it from sliceRepoMin would move the case with the
 	// constant and pin nothing.
 	tight := []board.EpicInfo{{ID: "e-g", Title: strings.Repeat("x", 14),
-		Repos: []string{"tomo/joubisai"}, Done: 1, Total: 4}}
+		MemberRepos: []string{"tomo/joubisai"}, Done: 1, Total: 4}}
 	m2 := boardModel(t, 240, 50)
-	m2.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, tight, true, "")
+	m2.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), tight, true, "")
 	m2.recompute()
 	m2.sliceField = sliceEpic
 	if got := m2.sliceRows()[0]; got.repo != "" {
@@ -1022,8 +1036,8 @@ func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	// The repo never costs the title a cell: e-d's title is what it would be
 	// with no repo at all.
 	noRepo := boxes[3]
-	noRepo.Repos = nil
-	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, []board.EpicInfo{noRepo}, true, "")
+	noRepo.MemberRepos = nil
+	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), []board.EpicInfo{noRepo}, true, "")
 	m.recompute()
 	if got := m.sliceRows()[0]; got.title != rows[3].title || got.tail != rows[3].tail {
 		t.Errorf("the title yielded for the repo: %q/%q with a repo, %q/%q without",

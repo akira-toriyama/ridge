@@ -118,22 +118,24 @@ func (l *boxLayout) First() string {
 	return l.Rows[0].Key
 }
 
-// packBoxes groups the population by repo and lays the groups into columns.
+// packBoxes groups the population by the repos each box belongs to and lays the
+// groups into columns. A box with no task belongs to none, whatever its title
+// says: that is furrow's answer, and it is drawn as given.
 //
 // Repo ORDER is alphabetical, with the repo-less group last. Not
-// activity-ordered: an overview whose rows move when a box is activated is
+// activity-ordered: an overview whose groups move when a box is opened for work is
 // disorienting, and the ▶ markers are what carry the activity anyway. Inside a
-// group the order is furrow's own (`epic ls` is active-first), so the box a
+// group the order is furrow's own (the board's epic lanes), so the box a
 // repo is working out of leads its group.
 func packBoxes(boxes []board.EpicInfo, all bool, avail int) *boxLayout {
 	byRepo := map[string][]board.EpicInfo{}
 	for _, e := range boxes {
-		if len(e.Repos) == 0 {
+		if len(e.MemberRepos) == 0 {
 			byRepo[boxNoRepo] = append(byRepo[boxNoRepo], e)
 			continue
 		}
-		seen := make(map[string]bool, len(e.Repos))
-		for _, r := range e.Repos {
+		seen := make(map[string]bool, len(e.MemberRepos))
+		for _, r := range e.MemberRepos {
 			// Deduped: two identical repos would place the box twice under ONE
 			// key, leaving the second placement unreachable and both rows
 			// drawing the selection gutter.

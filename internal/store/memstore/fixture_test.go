@@ -1,6 +1,8 @@
 package memstore
 
 import (
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -60,7 +62,7 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 		}
 		for _, d := range e.Deps {
 			de := b.Epic(d)
-			if (de != nil && de.Closed.IsZero()) != open[d] {
+			if (de != nil && !de.Lane.Closed) != open[d] {
 				t.Errorf("%s: dep %s — hand-written OpenDeps disagrees with what furrow would derive "+
 					"(resolves=%t, waiting=%t)", e.ID, d, de != nil, open[d])
 			}
@@ -79,7 +81,7 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 	// All three at once — resolvable-but-listed would put a finished box in the
 	// file-under picker, and served-but-unresolvable would be the old bug.
 	closed := b.Epic("e-2b7h")
-	if closed == nil || closed.Closed.IsZero() {
+	if closed == nil || closed.ClosedAt.IsZero() || !closed.Lane.Closed {
 		t.Fatalf("e-2b7h must be served as a CLOSED box: %+v", closed)
 	}
 	for _, e := range b.Epics() {
@@ -95,63 +97,80 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 		t.Error("the fixture must keep one stuck epic — the warn glyph's only fixture site")
 	}
 
-	// furrow allows at most ONE active box per repo, so a fixture with two for
-	// the same repo is a board furrow cannot produce — and it would make the
-	// epic overlay's "slot held by" line answer arbitrarily.
-	held := map[string]string{}
-	for _, e := range b.Epics() {
-		if !e.Active {
-			continue
-		}
-		if len(e.Repos) == 0 {
-			t.Errorf("%s is active with no repo; furrow refuses to activate one", e.ID)
-		}
-		for _, r := range e.Repos {
-			if other, dup := held[r]; dup {
-				t.Errorf("%s and %s are both active for %s — furrow allows one", other, e.ID, r)
+	// The two repo sets are hand-written the way Done/Total are, so the same
+	// rot check applies: MemberRepos is every member's repos, Repos those of the
+	// members that are not finished, shelved or dropped.
+	limit := b.EpicRules().MaxActivePerRepo
+	active, clash, differ := 0, false, false
+	held := map[string]int{}
+	for _, e := range b.EpicsAll() {
+		uses, belongs := map[string]bool{}, map[string]bool{}
+		for _, task := range b.Tasks() {
+			if task.Epic != e.ID {
+				continue
 			}
-			held[r] = e.ID
+			for _, r := range task.Repos {
+				belongs[r] = true
+				if !b.IsTerminal(task.Status) {
+					uses[r] = true
+				}
+			}
+		}
+		if got, want := e.Repos, slices.Sorted(maps.Keys(uses)); !slices.Equal(got, want) {
+			t.Errorf("%s: Repos = %v, its unfinished members use %v", e.ID, got, want)
+		}
+		if got, want := e.MemberRepos, slices.Sorted(maps.Keys(belongs)); !slices.Equal(got, want) {
+			t.Errorf("%s: MemberRepos = %v, its members name %v", e.ID, got, want)
+		}
+		differ = differ || len(e.Repos) != len(e.MemberRepos)
+		if e.Lane.Closed == e.ClosedAt.IsZero() {
+			t.Errorf("%s: in %s, closed at %v — the stamp and the lane disagree", e.ID, e.Lane.Name, e.ClosedAt)
+		}
+		if e.Stuck && !e.Lane.Active {
+			t.Errorf("%s is stuck in %s; furrow reports that of active boxes alone", e.ID, e.Lane.Name)
+		}
+		if e.Lane.Active {
+			active++
+			for _, r := range e.Repos {
+				if held[r]++; held[r] > limit {
+					t.Errorf("%s has %d active boxes; furrow allows %d", r, held[r], limit)
+				}
+			}
 		}
 	}
-	if len(held) == 0 {
-		t.Error("the fixture must keep one active box — the ▶ marker's only site, " +
-			"and the only box `deactivate` is reachable on")
+	if active == 0 {
+		t.Error("the fixture must keep one active box — the ▶ marker's only site")
+	}
+	if !differ {
+		t.Error("no box belongs to a repo it does not use — the two sets have no site that tells them apart")
 	}
 
-	// The activate gesture needs a REFUSAL site too: a second box sharing an
-	// active box's repo. Without it the precondition line the overlay renders
-	// ("slot held by …") is unreachable headless.
-	clash := false
-	for _, e := range b.Epics() {
-		if e.Active {
-			continue
-		}
-		for _, r := range e.Repos {
-			if _, taken := held[r]; taken {
-				clash = true
-			}
+	// The move into the active lane needs a REFUSAL site too. Without it the
+	// precondition the overlay renders is unreachable headless.
+	inLane := map[string]bool{}
+	for _, e := range b.EpicsAll() {
+		inLane[e.Lane.Name] = true
+		if repo, _ := b.ActiveClash(e.ID); !e.Lane.Closed && repo != "" {
+			clash = true
 		}
 	}
 	if !clash {
-		t.Error("no inactive box shares an active box's repo — the activate-clash " +
-			"precondition has no fixture site")
+		t.Error("no box is kept out of the active lane by the limit — the precondition has no fixture site")
+	}
+	for _, l := range b.EpicLanes() {
+		if !inLane[l.Name] {
+			t.Errorf("no box in %s — that lane's mark has no headless frame", l.Name)
+		}
 	}
 
-	// An epic's repos must be repos the board actually knows, or the overlay's
-	// repo toggle list (board vocab ∪ the box's own) would show a repo no task
-	// has and no slice can select.
-	vocab := map[string]bool{}
+	// A start still ahead, and a series that counts from one: `(not yet)` and
+	// the date-less due are drawn from this task alone.
+	series := false
 	for _, task := range b.Tasks() {
-		for _, r := range task.Repos {
-			vocab[r] = true
-		}
+		series = series || g.StartAhead(task.ID) && task.Repeat != "" && task.Due.IsZero() && task.RepeatAnchor.Equal(task.Start)
 	}
-	for _, e := range b.EpicsAll() {
-		for _, r := range e.Repos {
-			if !vocab[r] {
-				t.Errorf("%s names repo %q, which no fixture task carries", e.ID, r)
-			}
-		}
+	if !series {
+		t.Error("the fixture must keep one series held back by its start — if the date has arrived, move it")
 	}
 
 	// t-jv3j depends on t-ehk7 (open) and t-t38k (done).

@@ -206,6 +206,15 @@ type boardJSON struct {
 	Writable    bool     `json:"writable"`
 	SchemaState string   `json:"schema_state"`
 	Store       string   `json:"store"`
+	// The epic half (furrow v12): the board's [epic.lanes] and the role of
+	// each. epic_standing_lane is "" on a board without one.
+	EpicLanes            []string `json:"epic_lanes"`
+	EpicDefaultLane      string   `json:"epic_default_lane"`
+	EpicActiveLane       string   `json:"epic_active_lane"`
+	EpicStandingLane     string   `json:"epic_standing_lane"`
+	EpicDoneLane         string   `json:"epic_done_lane"`
+	EpicClosedLanes      []string `json:"epic_closed_lanes"`
+	EpicMaxActivePerRepo int      `json:"epic_max_active_per_repo"`
 	// Timezone is [due].timezone (furrow #330, v6.0.0): the IANA name of the
 	// calendar a wall-clock --due binds in, "" when the board declares none.
 	// zoneOf turns it into the board.Zone declaration.
@@ -249,23 +258,27 @@ type taskJSON struct {
 	Created *time.Time `json:"created"`
 	Updated *time.Time `json:"updated"`
 	Closed  *time.Time `json:"closed"`
+	Start   *time.Time `json:"start"`
 	Due     *time.Time `json:"due"`
-	// Both omitted (not null) on a task that does not repeat — furrow's
-	// omitempty — so the zero values are the "no rule" reading.
+	// Both null on a task that does not repeat; repeat decodes to "".
 	Repeat       string     `json:"repeat"`
 	RepeatAnchor *time.Time `json:"repeat_anchor"`
+	// Actionable is read for one thing only: which lanes ignore a start date
+	// (markStartIgnored). board.Graph.Actionable is what a surface asks.
+	Actionable bool `json:"actionable"`
 }
 
 // repeatReportJSON is the `repeat_report` key a close's envelope carries when
 // the task carried a rule: `done --json` and `set --lane <done> --json` put
-// the same shape on the per-id envelope (furrow v11, `furrow done --help`).
-// occurrence/due are null when the series ended; settled is null unless a
-// bare-date series settled a later day than the due's.
+// the same shape on the per-id envelope (`furrow done --help`). A null
+// occurrence is what says the series ended: start and due are each null for an
+// occurrence that carries no such date too. settled is null unless a bare-date
+// series settled a later day than the closed occurrence's own.
 type repeatReportJSON struct {
 	Occurrence *string    `json:"occurrence"`
+	Start      *time.Time `json:"start"`
 	Due        *time.Time `json:"due"`
 	Lapsed     int        `json:"lapsed"`
-	Completed  bool       `json:"completed"`
 	Settled    *time.Time `json:"settled"`
 }
 
@@ -273,51 +286,45 @@ func (r *repeatReportJSON) toReport() *board.RepeatReport {
 	if r == nil {
 		return nil
 	}
-	rep := &board.RepeatReport{Skipped: r.Lapsed, Completed: r.Completed, Due: fromPtr(r.Due), Settled: fromPtr(r.Settled)}
+	rep := &board.RepeatReport{Skipped: r.Lapsed, Start: fromPtr(r.Start), Due: fromPtr(r.Due), Settled: fromPtr(r.Settled)}
 	if r.Occurrence != nil {
 		rep.Created = *r.Occurrence
 	}
 	return rep
 }
 
-// epicJSON is one `furrow epic ls --all --json` row, and it doubles as the epic
-// mutation replies' payload — minus progress/stuck, which the add reply does
-// not carry. The reply shapes differ per verb (measured on furrow dev
-// 60074b8): `epic add` answers ONE bare row with a top-level id, while
-// `set`/`deactivate` wrap the row in a {before,after,…} envelope. An earlier
-// revision of this comment claimed the envelope for all of them, and the
-// wrong half got cited as proof elsewhere — hence the measurement note.
+// epicJSON is one `furrow epic ls --all --json` row, and it doubles as the
+// record `epic rm` prints — minus the computed keys (repos, member_repos,
+// progress, stuck, open_deps, waiting), which only the reads carry.
 type epicJSON struct {
-	ID       string            `json:"id"`
-	Title    string            `json:"title"`
-	Goal     string            `json:"goal"`
-	Active   bool              `json:"active"`
-	Standing bool              `json:"standing"`
-	Pinned   bool              `json:"pinned"`
-	Labels   []string          `json:"labels"`
-	Repos    []string          `json:"repos"`
-	Meta     map[string]string `json:"meta"`
-	// closed is null on an open epic and an RFC3339 stamp on a closed one; it
-	// is on the wire whether or not --all is passed, so it needs no scope of
-	// its own.
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Goal        string            `json:"goal"`
+	Lane        string            `json:"lane"`
+	Labels      []string          `json:"labels"`
+	Repos       []string          `json:"repos"`
+	MemberRepos []string          `json:"member_repos"`
+	Meta        map[string]string `json:"meta"`
+	// closed is WHEN the epic entered a closed lane, null outside one. Whether
+	// it is closed is the lane's to say.
 	Closed  *time.Time `json:"closed"`
 	Updated *time.Time `json:"updated"`
 	// The row names no body file: the epic's prose is bodies/<e-id>.md, in
 	// the directory a task's is in (bodyPath).
 	Deps []string `json:"deps"`
 	// open_deps is furrow-derived, like progress and stuck: the deps still
-	// waiting, with deps on closed epics already resolved away (omitted
-	// entirely when none remain). ridge never recomputes it.
+	// waiting, with deps on closed epics already resolved away ([] when none
+	// remain). ridge never recomputes it.
 	OpenDeps []string `json:"open_deps"`
-	// progress.finished is the members in the done lane (furrow v11's key;
-	// EpicInfo.Done holds it).
+	// progress.finished is the members in the done lane (EpicInfo.Done holds
+	// it); furrow counts a member in a dropped lane in neither number.
 	Progress struct {
 		Finished int `json:"finished"`
 		Total    int `json:"total"`
 	} `json:"progress"`
 	Stuck bool `json:"stuck"`
-	// waiting is furrow-derived like stuck (furrow #321, in the v6.0.0 pin):
-	// omitted unless no member is open and a parked member's due is ahead.
+	// waiting is furrow-derived like stuck: null unless every unfinished
+	// member waits and one of the dates they wait for is ahead.
 	Waiting *epicWaitJSON `json:"waiting"`
 }
 
@@ -327,21 +334,69 @@ type epicWaitJSON struct {
 	Task  string    `json:"task"`
 }
 
-// toEpicInfo maps one row onto the port's entity.
-func (e epicJSON) toEpicInfo() board.EpicInfo {
+// toEpicInfo maps one row onto the port's entity, resolving its lane's roles
+// against the board's vocabulary.
+func (e epicJSON) toEpicInfo(rules board.EpicRules) board.EpicInfo {
 	info := board.EpicInfo{
 		ID: e.ID, Title: e.Title, Goal: e.Goal,
-		Active: e.Active, Standing: e.Standing, Pinned: e.Pinned,
-		Labels: e.Labels, Repos: e.Repos, Meta: e.Meta,
-		Closed:  fromPtr(e.Closed),
-		Updated: fromPtr(e.Updated),
-		Done:    e.Progress.Finished, Total: e.Progress.Total,
+		Lane:   epicLaneOf(rules, e.Lane),
+		Labels: e.Labels, Repos: e.Repos, MemberRepos: e.MemberRepos, Meta: e.Meta,
+		ClosedAt: fromPtr(e.Closed),
+		Updated:  fromPtr(e.Updated),
+		Done:     e.Progress.Finished, Total: e.Progress.Total,
 		Stuck: e.Stuck, Deps: e.Deps, OpenDeps: e.OpenDeps,
 	}
 	if e.Waiting != nil {
 		info.WaitUntil, info.WaitTask = e.Waiting.Until, e.Waiting.Task
 	}
 	return info
+}
+
+// epicRulesFrom is the epic vocabulary as furrow's board JSON states it.
+func epicRulesFrom(cfg boardJSON) board.EpicRules {
+	closed := toSet(cfg.EpicClosedLanes)
+	rules := board.EpicRules{MaxActivePerRepo: cfg.EpicMaxActivePerRepo}
+	for _, name := range cfg.EpicLanes {
+		rules.Lanes = append(rules.Lanes, board.EpicLane{
+			Name:     name,
+			Default:  name == cfg.EpicDefaultLane,
+			Active:   name == cfg.EpicActiveLane,
+			Standing: name == cfg.EpicStandingLane,
+			Done:     name == cfg.EpicDoneLane,
+			Closed:   closed[name],
+		})
+	}
+	return rules
+}
+
+// epicLaneOf resolves a lane name to its roles. A name the board does not
+// configure keeps the name and has none: furrow reads such an epic as open, in
+// no role.
+func epicLaneOf(rules board.EpicRules, name string) board.EpicLane {
+	if l := rules.Lane(name); l != nil {
+		return *l
+	}
+	return board.EpicLane{Name: name}
+}
+
+// markStartIgnored marks the lanes of [start].ignore_lanes, which
+// `furrow board --json` does not carry: a row that is actionable although its
+// start is ahead proves its lane is one. A lane holding no such row stays
+// unmarked, which costs nothing on this snapshot, since the mark only speaks
+// for tasks whose start is ahead; a task moved into one mid-session reads as
+// held back until the re-read brings its own row.
+func markStartIgnored(lanes []board.Lane, rows []taskJSON) {
+	now := board.Now()
+	for _, r := range rows {
+		if !r.Actionable || r.Start == nil || !r.Start.After(now) {
+			continue
+		}
+		for i := range lanes {
+			if lanes[i].Name == r.Lane {
+				lanes[i].StartIgnored = true
+			}
+		}
+	}
 }
 
 // wipDefaults renders the WIP budget on the lanes that have one — Projects #5
@@ -396,7 +451,8 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 		}
 	}
 
-	lanes := lanesFrom(cfg)
+	lanes, rules := lanesFrom(cfg), epicRulesFrom(cfg)
+	markStartIgnored(lanes, rows)
 
 	tasks := make([]*board.Task, 0, len(rows))
 	for _, r := range rows {
@@ -415,6 +471,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 			Created:      fromPtr(r.Created),
 			Updated:      fromPtr(r.Updated),
 			Closed:       fromPtr(r.Closed),
+			Start:        fromPtr(r.Start),
 			Due:          fromPtr(r.Due),
 			Repeat:       r.Repeat,
 			RepeatAnchor: fromPtr(r.RepeatAnchor),
@@ -431,7 +488,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 
 	epics := make([]board.EpicInfo, 0, len(boxes))
 	for _, e := range boxes {
-		epics = append(epics, e.toEpicInfo())
+		epics = append(epics, e.toEpicInfo(rules))
 	}
 	if err := readEpicBodies(cfg.Store, boxes, epics, paths); err != nil {
 		return nil, nil, err
@@ -440,7 +497,7 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 	// Declared with the snapshot it belongs to, on every load: a frame is a
 	// function of the board's calendar, not the terminal's TZ (t-kt2h).
 	board.SetZone(zoneOf(cfg.Timezone))
-	return board.NewStoreBoard(lanes, tasks, epics, cfg.Writable, cfg.SchemaState), paths, nil
+	return board.NewStoreBoard(lanes, tasks, rules, epics, cfg.Writable, cfg.SchemaState), paths, nil
 }
 
 // bodyPath is the file holding id's prose: bodies/<id>.md in the store
@@ -865,17 +922,17 @@ func (p *Store) PersistDepRm(id, dep string) error {
 // these compose argv, run one furrow command and report its verdict. Every
 // argv fact below was measured against the release
 // .github/workflows/build.yml pins for the contract job — v4.0.0 originally,
-// re-measured on v5.0.0 and v5.1.0 as the pin moved, and on builds of
-// furrow's `v11` branch (ee510e4, then da1de584) for the v11.0.0 pin. Measure
-// against the PIN, never
-// `which furrow`: the two overtake each other in BOTH directions (`epic
-// reopen` landed in furrow on 2026-08-11, two days after v4.0.0 shipped and
-// sixteen before v5.0.0 carried it; and on the day v5.0.0 shipped the
+// re-measured as the pin moved, and on a build of furrow's `v12` branch
+// (6bf0604) for v12. Measure against the PIN, never
+// `which furrow`: the two overtake each other in BOTH directions (a verb once
+// landed in furrow two days after v4.0.0 shipped and sixteen before v5.0.0
+// carried it; and on the day v5.0.0 shipped the
 // workstation build was the OLDER one), and a flag that exists on only one of
 // them is a green local test and a red contract job.
 
 // epicEnvelope is the {before,after,changed} reply every epic mutation answers
-// with. Only `previous` and `open_members` are read: `after` would be a
+// with: `epic done` with one, `epic move` with an array of them. Only
+// `previous` and `open_members` are read: `after` would be a
 // second, narrower source of truth for a board the next reload re-reads in
 // full anyway.
 type epicEnvelope struct {
@@ -883,9 +940,9 @@ type epicEnvelope struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`
 	} `json:"previous"`
-	// open_members rides `epic done`'s reply alone (furrow #338, v6.0.0):
+	// open_members rides the reply of a write that closed the epic:
 	// null decodes to a nil slice and [] to an empty one, which is the
-	// distinction board.EpicClose.LeftOpen is documented to carry.
+	// distinction board.EpicMoveReport.LeftOpen is documented to carry.
 	OpenMembers []epicOpenMemberJSON `json:"open_members"`
 }
 
@@ -896,6 +953,10 @@ type epicOpenMemberJSON struct {
 	Title  string `json:"title"`
 	Lane   string `json:"lane"`
 	Repeat string `json:"repeat"`
+}
+
+func (env epicEnvelope) report() board.EpicMoveReport {
+	return board.EpicMoveReport{Previous: env.previous(), LeftOpen: env.leftOpen()}
 }
 
 func (env epicEnvelope) previous() board.EpicPrevious {
@@ -917,7 +978,7 @@ func (env epicEnvelope) leftOpen() []board.EpicOpenMember {
 }
 
 // EpicAdd creates a box via `furrow epic add` (board.Provider). The reply is
-// ONE object shaped like an `epic ls` row, minus progress/stuck.
+// ONE object shaped like an `epic ls` row, minus the computed keys.
 func (p *Store) EpicAdd(title string, o board.EpicAddOptions) (string, error) {
 	args := []string{"epic", "add", "--json"}
 	if o.Goal != "" {
@@ -925,9 +986,6 @@ func (p *Store) EpicAdd(title string, o board.EpicAddOptions) (string, error) {
 	}
 	for _, l := range o.Labels {
 		args = append(args, "-l", l)
-	}
-	for _, r := range o.Repos {
-		args = append(args, "-r", r)
 	}
 	// `--` before the title, for the same reason `add` needs it:
 	// a leading dash is read as a shorthand flag and refused (measured on
@@ -963,12 +1021,6 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 	for _, l := range patch.RmLabels {
 		args = append(args, "--rm-label", l)
 	}
-	for _, r := range patch.AddRepos {
-		args = append(args, "--add-repo", r)
-	}
-	for _, r := range patch.RmRepos {
-		args = append(args, "--rm-repo", r)
-	}
 	// Sorted: map iteration is random, and a nondeterministic argv is a
 	// nondeterministic golden test.
 	for _, k := range sortedMetaKeys(patch.SetMeta) {
@@ -977,76 +1029,45 @@ func (p *Store) EpicSet(id string, patch board.EpicPatch) error {
 	for _, k := range patch.RmMeta {
 		args = append(args, "--rm-meta", k)
 	}
-	// ONE token, not two: `--standing false` is exit 2 ("accepts 1 arg(s),
-	// received 2") because the flag is a bool.
-	if patch.Standing != nil {
-		args = append(args, "--standing="+strconv.FormatBool(*patch.Standing))
-	}
-	if patch.Pinned != nil {
-		args = append(args, "--pinned="+strconv.FormatBool(*patch.Pinned))
-	}
 	_, err := p.c.run("epic-set", args...)
 	return err
 }
 
-// EpicActivate opens the box for work via `furrow epic activate`
-// (board.Provider). The reason rides as `--note=<text>`, one token, so a
-// leading dash stays text.
-func (p *Store) EpicActivate(id, reason string) error {
-	args := []string{"epic", "activate", id}
-	if reason != "" {
-		args = append(args, "--note="+reason)
+// EpicMove moves the box to a lane via `furrow epic move` (board.Provider). The
+// note rides as `--note=<text>`, one token, so a leading dash stays text. The
+// lane is one this board named, so it needs no fence of its own.
+func (p *Store) EpicMove(id, lane, note string) (board.EpicMoveReport, error) {
+	args := []string{"epic", "move", id, lane, "--json"}
+	if note != "" {
+		args = append(args, "--note="+note)
 	}
-	_, err := p.c.run("epic-activate", args...)
-	return err
-}
-
-// EpicDeactivate steps away from the box via `furrow epic deactivate` and
-// returns furrow's previous-active suggestion (board.Provider).
-func (p *Store) EpicDeactivate(id string) (board.EpicPrevious, error) {
-	env, err := p.epicVacate("epic-deactivate", "deactivate", id)
+	out, err := p.c.run("epic-move", args...)
 	if err != nil {
-		return board.EpicPrevious{}, err
+		return board.EpicMoveReport{}, err
 	}
-	return env.previous(), nil
-}
-
-// EpicDone closes the box via `furrow epic done` and returns furrow's
-// previous-active suggestion and its open_members disclosure
-// (board.Provider). Closing an ACTIVE box vacates the slot in the SAME write
-// (measured on v5.0.0: changed = [active closed]), which is why this answers
-// the envelope `deactivate` answers rather than a bare error.
-func (p *Store) EpicDone(id string) (board.EpicClose, error) {
-	env, err := p.epicVacate("epic-done", "done", id)
-	if err != nil {
-		return board.EpicClose{}, err
+	var envs []epicEnvelope
+	if err := json.Unmarshal(out, &envs); err != nil {
+		return board.EpicMoveReport{}, fmt.Errorf("furrow epic move: undecodable envelope: %v", err)
 	}
-	return board.EpicClose{Previous: env.previous(), LeftOpen: env.leftOpen()}, nil
+	if len(envs) != 1 {
+		return board.EpicMoveReport{}, fmt.Errorf("furrow epic move: %d envelopes for one epic", len(envs))
+	}
+	return envs[0].report(), nil
 }
 
-// EpicReopen clears the closing stamp via `furrow epic reopen`
-// (board.Provider). No envelope is read, so no --json: reopening vacates no
-// slot and names no successor (measured on v5.0.0: changed = [closed],
-// `previous` absent from the reply, after.active false).
-func (p *Store) EpicReopen(id string) error {
-	_, err := p.c.run("epic-reopen", "epic", "reopen", id)
-	return err
-}
-
-// epicVacate runs one of the two verbs that can give up the active slot —
-// `deactivate` and `done` — and decodes the envelope. An absent `previous` is
-// furrow answering that its activation log decides nobody, which is a
-// legitimate answer and not a failure.
-func (p *Store) epicVacate(op, verb, id string) (epicEnvelope, error) {
-	out, err := p.c.run(op, "epic", verb, id, "--json")
+// EpicDone closes the box as finished via `furrow epic done` (board.Provider).
+// It is the move to the board's done lane, answered with one bare envelope
+// where `epic move` answers an array.
+func (p *Store) EpicDone(id string) (board.EpicMoveReport, error) {
+	out, err := p.c.run("epic-done", "epic", "done", id, "--json")
 	if err != nil {
-		return epicEnvelope{}, err
+		return board.EpicMoveReport{}, err
 	}
 	var env epicEnvelope
 	if err := json.Unmarshal(out, &env); err != nil {
-		return epicEnvelope{}, fmt.Errorf("furrow epic %s: undecodable envelope: %v", verb, err)
+		return board.EpicMoveReport{}, fmt.Errorf("furrow epic done: undecodable envelope: %v", err)
 	}
-	return env, nil
+	return env.report(), nil
 }
 
 // EpicDepAdd makes id wait on dep via `furrow epic set --add-dep`

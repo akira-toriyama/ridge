@@ -113,7 +113,7 @@ func TestContractLoadMapsTheStore(t *testing.T) {
 	t2 := labAdd(t, dir, "二番目のタスク")
 	lab(t, dir, "furrow", "check", t1, "0")
 	lab(t, dir, "furrow", "set", t2, "--add-dep", t1)
-	lab(t, dir, "furrow", "epic", "add", "箱", "-r", "lab/lab", "--goal", "テスト用")
+	lab(t, dir, "furrow", "epic", "add", "箱", "--goal", "テスト用")
 	lab(t, dir, "furrow", "set", t1, "-e", "箱")
 	// A closed member: v11's bare `ls` hides it (load passes --all), and it
 	// is the one finished member `epic ls`'s progress counts.
@@ -594,7 +594,7 @@ func TestContractEpicDepsReachTheSnapshot(t *testing.T) {
 	// The closed dep RESOLVES — that is what `epic ls --all` buys — but it must
 	// not join the default population, which surfaces index as a picker.
 	cd := b.Epic(closedDep)
-	if cd == nil || cd.Closed.IsZero() {
+	if cd == nil || !cd.Lane.Closed || cd.ClosedAt.IsZero() {
 		t.Errorf("%s is closed and must reach the snapshot WITH its stamp: %+v", closedDep, cd)
 	}
 	for _, x := range b.Epics() {
@@ -871,7 +871,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || rep.Created == "" || rep.Due.IsZero() || rep.Completed {
+	if rep == nil || rep.Created == "" || rep.Due.IsZero() || !rep.Start.IsZero() {
 		t.Fatalf("done answered no usable series report: %+v", rep)
 	}
 	if !rep.Due.After(x.Due) {
@@ -908,7 +908,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID || mv.Repeat.Completed {
+	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID {
 		t.Fatalf("set --lane done answered no usable series report: %+v", mv.Repeat)
 	}
 	if err := p.Reload(); err != nil {
@@ -924,7 +924,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	// the shortest series that can be spent is two closes long. The due is
 	// tomorrow, never a literal: a late close jumps every lapsed occurrence,
 	// so once a fixed date's second occurrence is in the past the FIRST close
-	// already spends the series ({Skipped:1 Completed:true}) — the literal
+	// already spends the series (Skipped 1, no successor) — the literal
 	// 2026-10-01 did exactly that from 2026-10-09 on, and main was red from
 	// the next push (2026-10-20) with every furrow release, v6.0.0 to v9.0.1.
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
@@ -933,15 +933,33 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || rep.Created == "" || rep.Completed {
+	if rep == nil || rep.Created == "" {
 		t.Fatalf("the first close of a two-occurrence series must mint the second: %+v", rep)
 	}
 	rep, err = p.PersistDone(rep.Created)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || !rep.Completed || rep.Created != "" || !rep.Due.IsZero() {
-		t.Errorf("closing the last occurrence must report completed with no successor: %+v", rep)
+	if rep == nil || rep.Created != "" || !rep.Due.IsZero() {
+		t.Errorf("closing the last occurrence must report no successor: %+v", rep)
+	}
+
+	// A series that counts from a start has no due at all, which must not read
+	// as the series having ended.
+	began := labAdd(t, dir, "着手日で回る", "--start", tomorrow, "--repeat", "weekly")
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	first := p.Board().Task(began)
+	if first.Start.IsZero() || !first.Due.IsZero() || !first.RepeatAnchor.Equal(first.Start) {
+		t.Fatalf("start %v, due %v, anchor %v — want a start alone, and the rule counting from it", first.Start, first.Due, first.RepeatAnchor)
+	}
+	rep, err = p.PersistDone(began)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep == nil || rep.Created == "" || !rep.Due.IsZero() || !rep.Start.After(first.Start) {
+		t.Errorf("the close must name the next occurrence by its start: %+v", rep)
 	}
 }
 

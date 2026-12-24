@@ -8,12 +8,13 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/akira-toriyama/ridge/internal/board"
 )
 
-// The epic overlay (t-6p45): everything `furrow epic add/set/activate/
-// deactivate/dep` can write, from the slice panel's epic axis — the one surface
+// The epic overlay (t-6p45): everything `furrow epic add/set/move/done` can
+// write, from the slice panel's epic axis — the one surface
 // that already lists boxes with the progress and stuck furrow derives.
 //
 // It walks the same stages as the task edit overlay — overlayShell (overlay.go)
@@ -22,8 +23,8 @@ import (
 //
 // The write path is where they differ. Task edits are optimistic; epic writes
 // are STORE-FIRST (board.Provider's epic family), because what they mean is
-// furrow's: activate REFUSES a second box for a repo instead of stealing the
-// slot, add invents the id, and progress/stuck/open_deps are all derived. So
+// furrow's: a move into the active lane is REFUSED past a repo's limit, add
+// invents the id, and progress/stuck/open_deps/repos are all derived. So
 // nothing here mutates the board — the overlay issues the write, the queue
 // re-reads, and the row shows the new value when furrow's own truth arrives.
 // Two consequences the overlay owes the user: it must not let an impatient
@@ -35,13 +36,12 @@ import (
 // change now (AppendEpicNote, SetEpicBody) and the queue records it, exactly
 // as a task's does.
 //
-// The lifecycle pair `epic done` / `epic reopen` is ONE row, not two, and it
-// reads the box's own state to decide which verb it is. Two rows would put a
-// dead one on screen at all times, and there is no third state to name.
-//
-// It is reachable at all because the read serves closed boxes: `done` leaves
-// the box resolvable, so this overlay survives its own write and `reopen` is
-// one keystroke back. Finding a box closed in an EARLIER session is the slice
+// A box's whole state is its lane, so the menu has ONE row for it: ⏎ lists the
+// board's own epic lanes, and choosing one is the move. What confirms the move
+// depends on where it goes (epicLaneSelect): an open lane collects the reason,
+// a closed one passes the close gate. A box closed here stays resolvable — the
+// read serves closed boxes — so this overlay survives its own write and the way
+// back is the same row. Finding a box closed in an EARLIER session is the slice
 // panel's job — its epic axis lists the open ones by default and takes `z` for
 // the whole population.
 
@@ -50,22 +50,17 @@ type epicField int
 const (
 	epicFieldTitle epicField = iota
 	epicFieldGoal
-	epicFieldActive
-	epicFieldStanding
-	epicFieldPinned
+	epicFieldLane
 	epicFieldLabels
-	epicFieldRepos
 	epicFieldDeps
 	epicFieldMeta
-	// body is the box's own record (the goal context, the activation log):
+	// body is the box's own record (the goal context, the log of its moves):
 	// a read stage with `a` to append a paragraph and `e` for $EDITOR —
 	// `furrow note` / `furrow edit` on a box id.
 	epicFieldBody
-	// Last two on purpose: their writes are a lifecycle decision and a
-	// withdrawal, so neither sits where the cursor lands or where a mistyped
-	// ↓ reaches (↑ from the top wraps to delete, which opens a preview,
-	// never a write).
-	epicFieldClosed
+	// Last on purpose: its write is a withdrawal, so it does not sit where the
+	// cursor lands (↑ from the top wraps to it, which opens a preview, never a
+	// write).
 	epicFieldDelete
 	epicFieldCount
 )
@@ -76,24 +71,16 @@ func epicFieldName(f epicField) string {
 		return "title"
 	case epicFieldGoal:
 		return "goal"
-	case epicFieldActive:
-		return "active"
-	case epicFieldStanding:
-		return "standing"
-	case epicFieldPinned:
-		return "pinned"
+	case epicFieldLane:
+		return "lane"
 	case epicFieldLabels:
 		return "labels"
-	case epicFieldRepos:
-		return "repos"
 	case epicFieldDeps:
 		return "deps"
 	case epicFieldMeta:
 		return "meta"
 	case epicFieldBody:
 		return "body"
-	case epicFieldClosed:
-		return "closed"
 	case epicFieldDelete:
 		return "delete"
 	}
@@ -107,10 +94,9 @@ const (
 	epicInputTitle epicInputKind = iota
 	epicInputGoal
 	epicInputNewLabel
-	epicInputNewRepo
 	epicInputNewDep
 	epicInputNewMeta
-	epicInputReason
+	epicInputReason // the note a move into an open lane carries
 	epicInputNewBox
 	epicInputNote // `a` in the body stage: one paragraph onto the box's record
 )
@@ -125,18 +111,15 @@ type epicState struct {
 	// title input and nothing else until the store answers. The shell's walk
 	// never sees it — onEpicKey answers the modal before the shell.
 	creating bool
-	// newRepo is the repo the new box will name, captured at open. Snapshotted
-	// rather than re-derived at commit so the chip the user read and the write
-	// they confirmed cannot disagree.
-	newRepo string
+	// moveTo is the lane the open reason input or close gate will move the box
+	// to, and moveFrom the lane it was in when that opened (closeGateRead).
+	moveTo   board.EpicLane
+	moveFrom string
 	// closeFresh says the close row's gate counts from a board re-read, not
 	// the loaded snapshot (openCloseGate); closeNote is the gate's line while
 	// it is not — the read under way, or why none was fired.
 	closeFresh bool
 	closeNote  string
-	// closeWasClosed is the box's state when the lifecycle gate opened: which
-	// of the row's two writes the user chose (closeGateRead).
-	closeWasClosed bool
 }
 
 // epicHooks is the epic overlay's half of the stage machine: the shell walks
@@ -192,28 +175,21 @@ func (m *Model) enterEpic(id string) {
 
 // newBoxModal is the creating state, seeded with the title the modal opens on
 // (empty for a fresh box; the refused one when reopening).
-func newBoxModal(repo, title string) *epicState {
+func newBoxModal(title string) *epicState {
 	s := &epicState{
 		epicShell: epicShell{stage: stageInput, inputFor: epicInputNewBox, input: newOverlayInput()},
 		creating:  true,
-		newRepo:   repo,
 	}
 	s.input.Placeholder = "new box — its title"
 	s.input.SetValue(title)
 	return s
 }
 
-// enterEpicNew opens the new-box modal. The repo comes from the filter
-// context's single-valued repo:, exactly quick add's inheritance — and it
-// matters more here than there: a box naming no repo cannot be activated at
-// all. NOT from the slice: `A` is only answered on the epic axis, and the
-// axis switch that got the panel there already cleared any repo-axis pick, so
-// a slice-derived repo is a branch no key sequence can reach; the effective
-// query is what survives the axis switch.
+// enterEpicNew opens the new-box modal. It inherits nothing: the one thing a
+// filter could lend a box was its repo, and a box has the repos its tasks name.
 func (m *Model) enterEpicNew() tea.Cmd {
 	m.fullHelp = false // a modal never inherits the `?` overlay (enterEpic)
-	_, _, repo, _ := inheritContext(m.effectiveQuery())
-	m.epic = newBoxModal(repo, "")
+	m.epic = newBoxModal("")
 	m.mode = modeEpic
 	m.noteEpicStage()
 	return m.epic.input.Focus()
@@ -231,7 +207,7 @@ func (m *Model) reopenRefusedEpicAdd(op persistOp) tea.Cmd {
 	if (m.mode != modeSlice && m.mode != modeNormal) || m.fullScreen() || m.fullHelp {
 		return nil
 	}
-	m.epic = newBoxModal(op.epicAddRepo, op.epicAddTitle)
+	m.epic = newBoxModal(op.epicAddTitle)
 	m.mode = modeEpic
 	// No noteEpicStage: onPersistDone's fail() runs after this returns and
 	// owns the status row — the refusal must be what the user reads.
@@ -265,8 +241,8 @@ func (m *Model) exitEpic() {
 // dropped it rather than editing a ghost.
 //
 // Closing the box is NOT such a drop: the read serves closed boxes, so `Epic`
-// still resolves one and the overlay stays up on its own `done`. That is what
-// makes `reopen` reachable without hunting the box down again.
+// still resolves one and the overlay stays up on its own close. That is what
+// makes the way back reachable without hunting the box down again.
 func (m *Model) epicBox() *board.EpicInfo {
 	if m.epic == nil || m.epic.creating {
 		return nil
@@ -298,6 +274,8 @@ func (m *Model) noteEpicStage() {
 		switch e.field {
 		case epicFieldBody:
 			m.note("box %s · body — a append a paragraph · e $EDITOR · g/G ^u/^d page · esc back", e.id)
+		case epicFieldLane:
+			m.note("box %s · lane — ⏎ moves it there · esc back", e.id)
 		case epicFieldDeps:
 			m.note("box %s · deps — ⏎/x remove · a add · esc back", e.id)
 		case epicFieldMeta:
@@ -306,19 +284,14 @@ func (m *Model) noteEpicStage() {
 			m.note("box %s · %s — ⏎/x toggle · a add · esc back", e.id, epicFieldName(e.field))
 		}
 	case e.stage == stageInput:
-		m.note("box %s · %s — ⏎ apply · esc back", e.id, epicInputTitleFor(e.inputFor))
+		m.note("box %s · %s — ⏎ apply · esc back", e.id, e.inputTitle())
 	case e.stage == stageGate && e.field == epicFieldDelete:
 		m.noteRmGate(&e.rm)
-	case e.stage == stageGate && e.field == epicFieldClosed:
+	case e.stage == stageGate && e.field == epicFieldLane:
 		box := m.b.Epic(e.id)
 		switch {
 		case box == nil:
-			m.note("box %s · closed — ⏎ confirms · esc backs out", e.id)
-		case !box.Closed.IsZero():
-			// furrow's own wording, not a paraphrase: reopening does NOT
-			// re-activate, and a note that implied it would promise something
-			// the next frame contradicts.
-			m.note("reopen %s — it comes back OPEN and INACTIVE · ⏎ confirms · esc backs out", e.id)
+			m.note("box %s · lane — ⏎ confirms · esc backs out", e.id)
 		case !e.closeFresh:
 			m.note("close %s — %s · esc backs out", e.id, e.closeNote)
 		default:
@@ -327,8 +300,8 @@ func (m *Model) noteEpicStage() {
 			// over live work — counted from a re-read (openCloseGate): the
 			// snapshot's once read "0 still open" for three members another
 			// session had just moved back into work (t-2wa3).
-			m.note("close %s — %d/%d done, %s · ⏎ confirms · esc backs out",
-				e.id, box.Done, box.Total, stillOpen(len(m.b.OpenMembers(e.id)), len(m.b.ParkedMembers(e.id))))
+			m.note("close %s as %s — %d/%d done, %s · ⏎ confirms · esc backs out",
+				e.id, e.moveTo.Name, box.Done, box.Total, stillOpen(len(m.b.OpenMembers(e.id)), len(m.b.ParkedMembers(e.id))))
 		}
 	case e.stage == stageGate:
 		m.note("box %s · %s — ⏎ confirms · esc backs out", e.id, epicFieldName(e.field))
@@ -388,12 +361,7 @@ func (m *Model) onEpicNewKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.fail("the store refused the last write — rolling back; press ⏎ again in a moment")
 			return nil
 		}
-		opts := board.EpicAddOptions{}
-		if e.newRepo != "" {
-			opts.Repos = []string{e.newRepo}
-		}
 		e.input.Blur()
-		newRepo := e.newRepo
 		m.exitEpic()
 		// A pre-shaped op, not epicWrite: the typed title rides the op so a
 		// store refusal can reopen this modal with it (reopenRefusedEpicAdd)
@@ -401,9 +369,9 @@ func (m *Model) onEpicNewKey(msg tea.KeyPressMsg) tea.Cmd {
 		prov := m.prov
 		return m.epicWriteOp(persistOp{
 			label: "epic add " + title, noLocal: true,
-			epicAddTitle: title, epicAddRepo: newRepo,
+			epicAddTitle: title,
 			run: func() ([]string, error) {
-				_, err := prov.EpicAdd(title, opts)
+				_, err := prov.EpicAdd(title, board.EpicAddOptions{})
 				return nil, err
 			},
 		})
@@ -423,23 +391,15 @@ func (m *Model) openEpicField(f epicField, box *board.EpicInfo) tea.Cmd {
 		return e.startInput(h, epicInputTitle, box.Title, "the box's title")
 	case epicFieldGoal:
 		return e.startInput(h, epicInputGoal, box.Goal, "the closing condition · empty clears")
-	case epicFieldActive:
-		if box.Active {
-			// Deactivating is not destructive but it does drop the box `furrow
-			// next` scopes to, so it gets the same one-keystroke gate.
-			e.stage = stageGate
-			m.noteEpicStage()
-			return nil
+	case epicFieldLane:
+		// The cursor opens on the lane the box is in, so the way out of a
+		// mistaken ⏎ is another ⏎: that row moves nothing.
+		e.stage = stageList
+		for i, l := range m.b.EpicLanes() {
+			if l.Name == box.Lane.Name {
+				e.listIdx = i
+			}
 		}
-		// Activating carries furrow's --note, which is appended to the box's
-		// own body as the activation record: the input IS the confirmation, and
-		// it collects the thing that keeps the switch visible next session.
-		return e.startInput(h, epicInputReason, "", "who asked for this switch · empty omits it")
-	case epicFieldClosed:
-		e.stage = stageGate
-		return m.openCloseGate(e)
-	case epicFieldStanding, epicFieldPinned:
-		e.stage = stageGate
 		m.noteEpicStage()
 		return nil
 	case epicFieldBody:
@@ -449,7 +409,7 @@ func (m *Model) openEpicField(f epicField, box *board.EpicInfo) tea.Cmd {
 	case epicFieldDelete:
 		e.stage = stageGate
 		return m.openRmGate(&e.rm, rmTarget{id: box.ID, epic: true})
-	case epicFieldLabels, epicFieldRepos, epicFieldDeps, epicFieldMeta:
+	case epicFieldLabels, epicFieldDeps, epicFieldMeta:
 		e.stage = stageList
 		m.noteEpicStage()
 	}
@@ -469,8 +429,6 @@ func (m *Model) onEpicListKey(msg tea.KeyPressMsg, box *board.EpicInfo) tea.Cmd 
 	switch e.field {
 	case epicFieldLabels:
 		return e.startInput(h, epicInputNewLabel, "", "new label")
-	case epicFieldRepos:
-		return e.startInput(h, epicInputNewRepo, "", "owner/repo")
 	case epicFieldDeps:
 		return e.startInput(h, epicInputNewDep, "", "e-… — the box this waits on")
 	case epicFieldMeta:
@@ -488,9 +446,9 @@ func (m *Model) onEpicListKey(msg tea.KeyPressMsg, box *board.EpicInfo) tea.Cmd 
 // rest of the stage is a read: ⏎ and x do nothing, esc backs out.
 //
 // `e` is refused while a store-first write of this overlay is in flight or
-// landed unread (refuseWhileWriting): `epic activate --note` APPENDS to
+// landed unread (refuseWhileWriting): `epic move` APPENDS its line to
 // this very record furrow-side, so until the re-read the board's Body lacks
-// the activation line, and a $EDITOR round trip started then would hand
+// it, and a $EDITOR round trip started then would hand
 // PersistBody — a whole-record replacement — the record without it (found
 // by review, measured on v6.0.0). `a` needs no such gate: PersistNote
 // appends furrow-side, and the re-read shows both paragraphs.
@@ -533,12 +491,8 @@ func (m *Model) epicListSelect(box *board.EpicInfo, rows []string) tea.Cmd {
 			p = board.EpicPatch{RmLabels: []string{val}}
 		}
 		return m.epicPatch("label", p)
-	case epicFieldRepos:
-		p := board.EpicPatch{AddRepos: []string{val}}
-		if slices.Contains(box.Repos, val) {
-			p = board.EpicPatch{RmRepos: []string{val}}
-		}
-		return m.epicPatch("repo", p)
+	case epicFieldLane:
+		return m.epicLaneSelect(box, val)
 	case epicFieldDeps:
 		// Every row IS an edge, so the toggle points one way: selecting
 		// removes. Re-adding is `a`, because the vocabulary of potential deps
@@ -555,6 +509,46 @@ func (m *Model) epicListSelect(box *board.EpicInfo, rows []string) tea.Cmd {
 		return nil
 	}
 	return nil
+}
+
+// epicLaneSelect is ⏎ on a lane: the move, one confirmation away. A move into an
+// open lane collects furrow's --note, and that input IS the confirmation: the
+// line it ends in the box's record is what keeps the move visible to the next
+// session. A closed lane passes the close gate instead, which counts what the
+// close would leave open.
+//
+// The active lane is not refused here when the row says a repo is at its limit:
+// the snapshot may be minutes old, and the rule is furrow's to enforce.
+func (m *Model) epicLaneSelect(box *board.EpicInfo, name string) tea.Cmd {
+	e := m.epic
+	dst := m.b.EpicLane(name)
+	if dst == nil || name == box.Lane.Name {
+		e.stage = stageMenu
+		if !m.statusErr {
+			m.note("box %s is in %s already — ⏎ pick a field · esc closes", e.id, box.Lane.Name)
+		}
+		return nil
+	}
+	e.moveTo, e.moveFrom = *dst, box.Lane.Name
+	if dst.Closed {
+		e.stage = stageGate
+		return m.openCloseGate(e)
+	}
+	return e.startInput(epicHooks{m, box}, epicInputReason, "", "who asked, and why · empty omits it")
+}
+
+// epicClashLine is why furrow would refuse to move box into dst, "" when
+// nothing says it would (Board.ActiveClash).
+func (m *Model) epicClashLine(box *board.EpicInfo, dst board.EpicLane) string {
+	if !dst.Active {
+		return ""
+	}
+	repo, holders := m.b.ActiveClash(box.ID)
+	if repo == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s is at its limit of %d active (%s)",
+		board.ShortRepoName(repo), m.b.EpicRules().MaxActivePerRepo, strings.Join(holders, ", "))
 }
 
 // epicApply is applyCheck's twin for the box writes that are Persist*-shaped
@@ -584,7 +578,7 @@ func (m *Model) epicApply(label string, local func() error, persist func() error
 func (m *Model) onEpicInputCancel(k epicInputKind) {
 	e := m.epic
 	switch k {
-	case epicInputTitle, epicInputGoal, epicInputReason:
+	case epicInputTitle, epicInputGoal:
 		e.stage = stageMenu
 	default:
 		e.stage = stageList
@@ -623,9 +617,7 @@ func (m *Model) onEpicInputCommit(k epicInputKind, v string) tea.Cmd {
 		return m.epicPatch("goal", board.EpicPatch{Goal: &v})
 	case epicInputReason:
 		e.stage = stageMenu
-		return m.epicWrite("epic activate "+id, func(p board.Provider) error {
-			return p.EpicActivate(id, v)
-		})
+		return m.epicMove(id, e.moveFrom, e.moveTo, v)
 	case epicInputNewLabel:
 		e.stage = stageList
 		if v == "" {
@@ -633,13 +625,6 @@ func (m *Model) onEpicInputCommit(k epicInputKind, v string) tea.Cmd {
 			return nil
 		}
 		return m.epicPatch("label", board.EpicPatch{AddLabels: []string{v}})
-	case epicInputNewRepo:
-		e.stage = stageList
-		if v == "" {
-			m.noteEpicStage()
-			return nil
-		}
-		return m.epicPatch("repo", board.EpicPatch{AddRepos: []string{v}})
 	case epicInputNewDep:
 		e.stage = stageList
 		if v == "" {
@@ -683,76 +668,69 @@ func (m *Model) onEpicInputCommit(k epicInputKind, v string) tea.Cmd {
 	return nil
 }
 
-// commitEpicConfirm is ⏎ on the gate stage: the lifecycle and declaration
-// writes that are a single toggle with no text to collect.
+// commitEpicConfirm is ⏎ on the close gate.
 func (m *Model) commitEpicConfirm(box *board.EpicInfo) tea.Cmd {
 	e := m.epic
-	e.stage = stageMenu
-	id := e.id
-	switch e.field {
-	case epicFieldActive:
-		// furrow's previous-active suggestion travels back through the op's own
-		// note pointer, never a model field: this closure runs on the queue's
-		// goroutine while the UI thread renders.
-		suggestion := new(string)
-		return m.epicWriteNoting("epic deactivate "+id, suggestion, func(p board.Provider) error {
-			prev, err := p.EpicDeactivate(id)
-			if err == nil && prev.ID != "" {
-				*suggestion = "previous: " + prev.ID + " " + prev.Title
-			}
-			return err
-		})
-	case epicFieldStanding:
-		on := !box.Standing
-		return m.epicPatch("standing", board.EpicPatch{Standing: &on})
-	case epicFieldPinned:
-		on := !box.Pinned
-		return m.epicPatch("pinned", board.EpicPatch{Pinned: &on})
-	case epicFieldClosed:
-		if !box.Closed.IsZero() {
-			return m.epicWrite("epic reopen "+id, func(p board.Provider) error {
-				return p.EpicReopen(id)
-			})
-		}
-		if !e.closeFresh {
-			// The gate is still reading, or could not: its count is not the
-			// store's yet, and the stage stays put for the re-read. A note,
-			// not a refusal, as the rm gate's (noteRmGate): a refusal would
-			// stand on the line past the read's landing, which noteEpicStage
-			// never overwrites.
-			e.stage = stageGate
-			m.note("close %s — %s", id, e.closeNote)
-			return nil
-		}
-		// Same suggestion pointer `deactivate` uses — but only when this box
-		// actually held the slot. furrow answers `previous` either way
-		// (measured: closing an INACTIVE box still names one), and "where to
-		// return" for a slot nobody gave up is an instruction about nothing.
-		// The disclosure of what the close left open always rides along: it
-		// is the only place the gate's count is confirmed by the store.
-		wasActive := box.Active
-		note := new(string)
-		return m.epicWriteNoting("epic done "+id, note, func(p board.Provider) error {
-			res, err := p.EpicDone(id)
-			if err != nil {
-				return err
-			}
-			// The disclosure LEADS and the previous-active chip follows: the
-			// status row is cut at its right end, and the chip carries a
-			// title of any width (the real board's run to 145 cells), so put
-			// after the disclosure it can only cost the chip's title, where
-			// put before it took the recur clause — the warning that does
-			// not clear on its own — for 43% of the real board's boxes (the
-			// share whose title is 16 cells or more, measured 2026-09-28).
-			parts := []string{leftOpenLine(res.LeftOpen)}
-			if wasActive && res.Previous.ID != "" {
-				parts = append(parts, "previous: "+res.Previous.ID+" "+res.Previous.Title)
-			}
-			*note = strings.Join(parts, " · ")
-			return nil
-		})
+	if e.field != epicFieldLane {
+		return nil
 	}
-	return nil
+	if !e.closeFresh {
+		// The gate is still reading, or could not: its count is not the
+		// store's yet, and the stage stays put for the re-read. A note,
+		// not a refusal, as the rm gate's (noteRmGate): a refusal would
+		// stand on the line past the read's landing, which noteEpicStage
+		// never overwrites.
+		m.note("close %s — %s", e.id, e.closeNote)
+		return nil
+	}
+	e.stage = stageMenu
+	return m.epicMove(e.id, box.Lane.Name, e.moveTo, "")
+}
+
+// epicMove queues the move of a box to a lane. Finishing a box is `epic done`,
+// every other lane `epic move`; furrow answers both alike.
+//
+// furrow's previous-active suggestion travels back through the op's own note
+// pointer, never a model field: the closure runs on the queue's goroutine while
+// the UI thread renders. It is shown only when this box actually held a slot:
+// furrow answers `previous` for a box closed from any lane, and "where to
+// return" for a slot nobody gave up is an instruction about nothing. The
+// disclosure of what a close left open always rides along: it is the only place
+// the gate's count is confirmed by the store.
+func (m *Model) epicMove(id, from string, dst board.EpicLane, reason string) tea.Cmd {
+	src := m.b.EpicLane(from)
+	wasActive := src != nil && src.Active
+	label, run := "epic move "+id+" "+dst.Name, func(p board.Provider) (board.EpicMoveReport, error) {
+		return p.EpicMove(id, dst.Name, reason)
+	}
+	if dst.Done {
+		label, run = "epic done "+id, func(p board.Provider) (board.EpicMoveReport, error) {
+			return p.EpicDone(id)
+		}
+	}
+	note := new(string)
+	return m.epicWriteNoting(label, note, func(p board.Provider) error {
+		res, err := run(p)
+		if err != nil {
+			return err
+		}
+		// The disclosure LEADS and the previous-active chip follows: the
+		// status row is cut at its right end, and the chip carries a
+		// title of any width (the real board's run to 145 cells), so put
+		// after the disclosure it can only cost the chip's title, where
+		// put before it took the recur clause — the warning that does
+		// not clear on its own — for 43% of the real board's boxes (the
+		// share whose title is 16 cells or more, measured 2026-09-28).
+		var parts []string
+		if dst.Closed {
+			parts = append(parts, leftOpenLine(res.LeftOpen))
+		}
+		if wasActive && res.Previous.ID != "" {
+			parts = append(parts, "previous: "+res.Previous.ID+" "+res.Previous.Title)
+		}
+		*note = strings.Join(parts, " · ")
+		return nil
+	})
 }
 
 // The close gate's three lines while it is not fresh (openCloseGate), spelled
@@ -764,7 +742,7 @@ const (
 	closeGateFailed  = "the re-read failed — esc out, r, then reopen the row"
 )
 
-// openCloseGate opens the close row's gate on a board re-read rather than the
+// openCloseGate opens the gate of a move into a closed lane on a board re-read rather than the
 // loaded snapshot. Its count is the whole warning between one ⏎ and a box
 // closed over live work, and the snapshot's once read "0 still open" for
 // three members another session had just moved back into work (t-2wa3).
@@ -772,12 +750,9 @@ const (
 // is fresh at once; a live store re-reads, the gate saying so and refusing ⏎
 // until the read lands (closeGateRead). While a write is in flight no read is
 // fired — the board's own rule for `r` — and the gate says that instead.
-// Reopening (a closed box) reads the row's own state and needs no re-read.
 func (m *Model) openCloseGate(e *epicState) tea.Cmd {
 	e.closeFresh, e.closeNote = true, ""
-	box := m.b.Epic(e.id)
-	e.closeWasClosed = box != nil && !box.Closed.IsZero()
-	if box == nil || !box.Closed.IsZero() || !m.prov.Live() {
+	if !m.prov.Live() {
 		m.noteEpicStage()
 		return nil
 	}
@@ -795,27 +770,22 @@ func (m *Model) openCloseGate(e *epicState) tea.Cmd {
 // closeGateRead marks the close gate fresh once a re-read applied — any
 // re-read, an `r` included: the count it draws is the store's now.
 //
-// The row is one gate over two writes, chosen by the box's state, so a
-// re-read that finds the state flipped would swap the write under an open
-// gate: a box closed by another session turned "close this box" into
-// "reopen", and the ⏎ meant for the close reopened it (t-r4at). The gate
-// backs out to the menu instead and says what the box is now. Who flipped
-// it is not known here — another session, or this one's own write landing
-// under a gate reopened behind it — so the note names neither, and it is
+// A re-read that finds the box in another lane than the one the gate opened on
+// backs out to the menu and says where the box is now: the move the user was
+// weighing is not the one ⏎ would make — another session may have closed the
+// box already, or opened it for work (t-r4at). Who moved it is not known here
+// — another session, or this one's own write landing under a gate reopened
+// behind it — so the note names neither, and it is
 // appended: the line it joins may be that write's landing, or a refusal
 // nobody has read.
 func (m *Model) closeGateRead() {
 	e := m.epic
-	if e == nil || e.stage != stageGate || e.field != epicFieldClosed {
+	if e == nil || e.stage != stageGate || e.field != epicFieldLane {
 		return
 	}
-	if box := m.b.Epic(e.id); box != nil && !box.Closed.IsZero() != e.closeWasClosed {
+	if box := m.b.Epic(e.id); box != nil && box.Lane.Name != e.moveFrom {
 		e.stage = stageMenu
-		now, next := "closed", "reopens"
-		if e.closeWasClosed {
-			now, next = "open", "closes"
-		}
-		said := fmt.Sprintf("box %s is %s now — this gate wrote nothing; ⏎ on the row %s it", e.id, now, next)
+		said := fmt.Sprintf("box %s is in %s now — this gate wrote nothing", e.id, box.Lane.Name)
 		if m.status != "" {
 			said = m.status + " · " + said
 		}
@@ -833,7 +803,7 @@ func (m *Model) closeGateRead() {
 // closeGateReadFailed keeps the gate shut when its re-read failed, naming the
 // way out; the reload's own failure line leads.
 func (m *Model) closeGateReadFailed() {
-	if e := m.epic; e != nil && e.stage == stageGate && e.field == epicFieldClosed && !e.closeFresh {
+	if e := m.epic; e != nil && e.stage == stageGate && e.field == epicFieldLane && !e.closeFresh {
 		e.closeNote = closeGateFailed
 	}
 }
@@ -853,7 +823,7 @@ func stillOpen(open, parked int) string {
 }
 
 // leftOpenLine is the landing note's disclosure, from furrow's open_members
-// (board.EpicClose.LeftOpen — nil is its "could not read", never rendered as
+// (board.EpicMoveReport.LeftOpen — nil is its "could not read", never rendered as
 // none); a recurring member is named because its epic-closed warning does
 // not clear on its own. Both id lists are budgeted in CELLS, not ids — 52
 // for the open list and 16 for the recurring one, six and two of furrow's
@@ -868,7 +838,7 @@ func stillOpen(open, parked int) string {
 // every member left open recurs (it would repeat the open list). A six-id
 // cap on both lists once let eight recurring members push the line to 241
 // cells, and the floor cut its tail (t-y4m3). The chip a close of the
-// ACTIVE box adds follows this line (commitEpicConfirm says why).
+// ACTIVE box adds follows this line (epicMove says why).
 func leftOpenLine(left []board.EpicOpenMember) string {
 	const cells, cellsRecur = 52, 16
 	switch {
@@ -970,8 +940,13 @@ func (m *Model) epicListRows(box *board.EpicInfo) []string {
 	switch m.epic.field {
 	case epicFieldLabels:
 		return vocabUnion(m.labelVocab(), box.Labels)
-	case epicFieldRepos:
-		return vocabUnion(m.repoVocab(), box.Repos)
+	case epicFieldLane:
+		lanes := m.b.EpicLanes()
+		rows := make([]string, len(lanes))
+		for i, l := range lanes {
+			rows[i] = l.Name
+		}
+		return rows
 	case epicFieldDeps:
 		return append([]string(nil), box.Deps...)
 	case epicFieldMeta:
@@ -1045,22 +1020,22 @@ func metaKeyOf(row string) string {
 	return k
 }
 
-func epicInputTitleFor(k epicInputKind) string {
-	switch k {
+// inputTitle is the open input's heading. The reason's names the move it is
+// about to confirm.
+func (e *epicState) inputTitle() string {
+	switch e.inputFor {
 	case epicInputTitle:
 		return "rename the box"
 	case epicInputGoal:
 		return "goal — the closing condition"
 	case epicInputNewLabel:
 		return "add label"
-	case epicInputNewRepo:
-		return "attach repo"
 	case epicInputNewDep:
 		return "wait on a box"
 	case epicInputNewMeta:
 		return "set meta"
 	case epicInputReason:
-		return "activate — who asked, and why"
+		return e.moveFrom + " → " + e.moveTo.Name + " — who asked, and why"
 	case epicInputNewBox:
 		return "new box"
 	case epicInputNote:
@@ -1069,45 +1044,50 @@ func epicInputTitleFor(k epicInputKind) string {
 	return ""
 }
 
-// epicClosedCell names the state, not the verb: the row's cell answers "is
-// this box closed", and the confirm stage names what ⏎ would do about it.
-func epicClosedCell(box *board.EpicInfo) string {
-	if box.Closed.IsZero() {
-		return "no — open"
+// epicLaneCell is the lane row's value: the name, and the day a closed box was
+// closed on.
+func epicLaneCell(box *board.EpicInfo) string {
+	if box.Lane.Closed {
+		return box.Lane.Name + " — closed " + box.ClosedAt.In(board.Zone()).Format("2006-01-02")
 	}
-	return "yes — " + box.Closed.In(board.Zone()).Format("2006-01-02")
+	return box.Lane.Name
 }
 
-// epicActiveCell is the `active` row's value AND its precondition. furrow
-// refuses a second active box for a repo rather than stealing the slot, and
-// refuses a repo-less box outright — so the row says which of those applies
-// BEFORE the keystroke, instead of letting furrow's exit 2 be the first news.
-// It reads the served Active/Repos fields; the rule itself stays furrow's.
-func (m *Model) epicActiveCell(box *board.EpicInfo) string {
-	if box.Active {
-		return "yes"
+// epicLaneRole says what a lane does to a box, in words, beside a name that is
+// the board's to choose. A lane with no role gets none: whatever it means is in
+// its name.
+func epicLaneRole(l board.EpicLane) string {
+	switch {
+	case l.Active:
+		return "open for work: furrow next scopes to it"
+	case l.Standing:
+		return "permanent: never asked to finish"
+	case l.Done:
+		return "closes it as finished"
+	case l.Closed:
+		return "closes it"
+	case l.Default:
+		return "where a new box goes"
 	}
-	// The closed check leads because it outranks the others: furrow answers
-	// "epic X is closed — run `furrow epic reopen X` first" (measured on
-	// v5.0.0) before it looks at repos or the slot at all, so naming a repo
-	// problem here would send the reader to fix the wrong thing.
-	if !box.Closed.IsZero() {
-		return "no — closed; reopen it first"
-	}
-	if len(box.Repos) == 0 {
-		return "no — attach a repo first"
-	}
-	if holder := m.b.ActiveHolder(box.ID); holder != "" {
-		return "no — slot held by " + holder
-	}
-	return "no"
+	return ""
 }
 
-func yesNo(b bool) string {
-	if b {
-		return "yes"
+// epicReposLine is the box's repos for the derived line: where it belongs, and
+// what it is using when that is less. The second is what counts against the
+// limit of active boxes.
+func epicReposLine(box *board.EpicInfo) string {
+	if len(box.MemberRepos) == 0 {
+		return "no repo — its tasks give it one"
 	}
-	return "no"
+	line := "repos " + strings.Join(box.MemberRepos, ",")
+	switch {
+	case slices.Equal(box.Repos, box.MemberRepos):
+	case len(box.Repos) == 0:
+		line += " (no open work in any)"
+	default:
+		line += " (open work in " + strings.Join(box.Repos, ",") + ")"
+	}
+	return line
 }
 
 // epicLayer draws the overlay, in the same box as the task edit overlay.
@@ -1123,12 +1103,14 @@ func (m *Model) epicLayer() *lg.Layer {
 	switch {
 	case e.creating:
 		head = "new box"
-		inherit := th.dim.Render("no repo — attach one before activating")
-		if e.newRepo != "" {
-			inherit = th.chipAlt.Render(" repo " + e.newRepo + " ")
+		var enters string
+		for _, l := range m.b.EpicLanes() {
+			if l.Default {
+				enters = "enters " + l.Name + " · "
+			}
 		}
 		body = th.peekHdr.Render("title") + "\n\n" + e.input.View() + "\n" +
-			pad(inherit, inner) + "\n" +
+			th.dim.Render(pad(enters+"its repos are the ones its tasks name", inner)) + "\n" +
 			th.dim.Render(pad("⏎ creates · esc cancels", inner))
 	default:
 		box := m.b.Epic(e.id)
@@ -1140,7 +1122,7 @@ func (m *Model) epicLayer() *lg.Layer {
 		case stageMenu:
 			body = m.renderEpicMenu(box, inner)
 		case stageInput:
-			body = m.renderOverlayInput(epicInputTitleFor(e.inputFor), e.input, inner)
+			body = m.renderOverlayInput(e.inputTitle(), e.input, inner)
 		case stageGate:
 			if e.field == epicFieldDelete {
 				body = m.renderRmGate(&e.rm, box.Title, inner)
@@ -1170,21 +1152,17 @@ func (m *Model) renderEpicMenu(box *board.EpicInfo, inner int) string {
 	rows := []menuRow{
 		{epicFieldName(epicFieldTitle), box.Title},
 		{epicFieldName(epicFieldGoal), box.Goal},
-		{epicFieldName(epicFieldActive), m.epicActiveCell(box)},
-		{epicFieldName(epicFieldStanding), yesNo(box.Standing)},
-		{epicFieldName(epicFieldPinned), yesNo(box.Pinned)},
+		{epicFieldName(epicFieldLane), epicLaneCell(box)},
 		{epicFieldName(epicFieldLabels), strings.Join(box.Labels, ",")},
-		{epicFieldName(epicFieldRepos), strings.Join(box.Repos, ",")},
 		{epicFieldName(epicFieldDeps), depCell},
 		{epicFieldName(epicFieldMeta), metaCell},
 		{epicFieldName(epicFieldBody), epicBodyCell(box)},
-		{epicFieldName(epicFieldClosed), epicClosedCell(box)},
 		{epicFieldName(epicFieldDelete), "furrow epic rm — withdraw the record"},
 	}
 
-	// The derived line first: progress, stuck and waiting are furrow's
-	// verdict on this box and nothing in the menu can change them, so they
-	// belong above the editable rows rather than pretending to be one.
+	// The derived lines first: progress, stuck, waiting and the repos are
+	// furrow's verdict on this box and nothing in the menu can change them, so
+	// they belong above the editable rows rather than pretending to be one.
 	derived := fmt.Sprintf("%d/%d done", box.Done, box.Total)
 	if box.Stuck {
 		derived += " · " + th.warn.Render("STUCK")
@@ -1192,34 +1170,16 @@ func (m *Model) renderEpicMenu(box *board.EpicInfo, inner int) string {
 	if wait := boxWaiting(box); wait != "" {
 		derived += " · " + wait
 	}
-	return th.muted.Render(pad(derived, inner)) + "\n\n" +
+	return th.muted.Render(pad(derived, inner)) + "\n" +
+		th.muted.Render(pad(ansi.Truncate(epicReposLine(box), inner, "…"), inner)) + "\n\n" +
 		m.renderOverlayMenu(rows, m.epic.menuIdx, inner)
 }
 
 func (m *Model) renderEpicConfirm(box *board.EpicInfo, inner int) string {
 	th := m.th
-	var hdr, detail string
-	switch m.epic.field {
-	case epicFieldActive:
-		hdr = "deactivate this box"
-		detail = "`furrow next` stops scoping to it. The box stays open."
-	case epicFieldStanding:
-		hdr = "standing → " + yesNo(!box.Standing)
-		detail = "A standing box is exempt from the finish-shaped nags."
-	case epicFieldPinned:
-		hdr = "pinned → " + yesNo(!box.Pinned)
-		detail = "A pinned box's actionable tasks lead next/brief regardless of scope."
-	case epicFieldClosed:
-		if !box.Closed.IsZero() {
-			hdr = "reopen this box"
-			detail = "It comes back OPEN and INACTIVE. furrow never chains reopening to activating, so choosing it again is a separate act."
-			break
-		}
-		hdr = "close this box"
-		if !m.epic.closeFresh {
-			detail = m.epic.closeNote
-			break
-		}
+	hdr := "close this box — " + m.epic.moveTo.Name
+	detail := m.epic.closeNote
+	if m.epic.closeFresh {
 		// furrow closes a box with open members at exit 0 (measured on
 		// v5.0.0), so this count is the entire warning that exists, and it is
 		// furrow's own set (Board.OpenMembers), not Total − Done. Saying the
@@ -1230,10 +1190,10 @@ func (m *Model) renderEpicConfirm(box *board.EpicInfo, inner int) string {
 		if parked > 0 {
 			parkedNote = fmt.Sprintf(", and %d parked in a terminal lane other than done (furrow counts those as settled)", parked)
 		}
-		detail = fmt.Sprintf("%d/%d done — %d still open under it%s. furrow closes it anyway. The way back is this same row, which reads `reopen` once it is closed.",
+		detail = fmt.Sprintf("%d/%d done — %d still open under it%s. furrow closes it anyway. The way back is this same row: an open lane reopens it.",
 			box.Done, box.Total, open, parkedNote)
-		if box.Active {
-			detail += " This is the ACTIVE box: closing vacates its repo slot too."
+		if box.Lane.Active {
+			detail += " This is an ACTIVE box: closing vacates its repo slot too."
 		}
 	}
 	var b strings.Builder
@@ -1259,10 +1219,25 @@ func (m *Model) renderEpicList(box *board.EpicInfo, inner, budget int) string {
 	case epicFieldLabels:
 		foot = "⏎/x toggle · a new label · esc back"
 		mark = checkboxMark(box.Labels)
-	case epicFieldRepos:
-		hdr = "repos — a box with none cannot be activated"
-		foot = "⏎/x attach/detach · a new repo · esc back"
-		mark = checkboxMark(box.Repos)
+	case epicFieldLane:
+		hdr = "lane — where this box stands"
+		foot = "⏎ moves it there · esc back"
+		mark = func(i int, row string) string {
+			l := m.b.EpicLanes()[i]
+			cur := "  "
+			if row == box.Lane.Name {
+				cur = "● "
+			}
+			glyph, _ := m.boxLaneMark(l)
+			said := epicLaneRole(l)
+			if why := m.epicClashLine(box, l); why != "" {
+				said = why
+			}
+			if said != "" {
+				said = " — " + said
+			}
+			return cur + glyph + " " + row + said
+		}
 	case epicFieldDeps:
 		hdr = "deps — open this box after those close"
 		foot = "⏎/x remove · a add · esc back"

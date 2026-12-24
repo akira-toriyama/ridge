@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -27,13 +28,11 @@ func TestEpicSetAppliesTheStoredFieldsOnly(t *testing.T) {
 	before := *fixtureBox(t, p, "e-c4mt")
 
 	title, goal := "冬キャンプ 2026-27 — 改題", "新しいゴール"
-	yes := true
 	if err := p.EpicSet("e-c4mt", board.EpicPatch{
-		Title: &title, Goal: &goal, Standing: &yes,
+		Title: &title, Goal: &goal,
 		AddLabels: []string{"onsen"}, RmLabels: []string{"gear"},
-		AddRepos: []string{"tomo/joubisai"},
-		SetMeta:  map[string]string{"origin": "上書き", "new": "値"},
-		RmMeta:   []string{"season"},
+		SetMeta: map[string]string{"origin": "上書き", "new": "値"},
+		RmMeta:  []string{"season"},
 	}); err != nil {
 		t.Fatalf("epic set: %v", err)
 	}
@@ -44,12 +43,8 @@ func TestEpicSetAppliesTheStoredFieldsOnly(t *testing.T) {
 		t.Errorf("title = %q, want %q", got.Title, title)
 	case got.Goal != goal:
 		t.Errorf("goal = %q, want %q", got.Goal, goal)
-	case !got.Standing:
-		t.Error("standing did not land")
 	case !slices.Contains(got.Labels, "onsen") || slices.Contains(got.Labels, "gear"):
 		t.Errorf("labels = %v, want [onsen]", got.Labels)
-	case !slices.Contains(got.Repos, "tomo/joubisai") || !slices.Contains(got.Repos, "tomo/kyushu-trip"):
-		t.Errorf("repos = %v, want both", got.Repos)
 	case got.Meta["origin"] != "上書き" || got.Meta["new"] != "値":
 		t.Errorf("meta = %v", got.Meta)
 	}
@@ -58,7 +53,8 @@ func TestEpicSetAppliesTheStoredFieldsOnly(t *testing.T) {
 	}
 
 	// The derived half is furrow's, and an `epic set` does not change it.
-	if got.Done != before.Done || got.Total != before.Total || got.Stuck != before.Stuck {
+	if got.Done != before.Done || got.Total != before.Total || got.Stuck != before.Stuck ||
+		!slices.Equal(got.Repos, before.Repos) || !slices.Equal(got.MemberRepos, before.MemberRepos) {
 		t.Errorf("a set touched the derived values: %d/%d stuck=%v, want %d/%d stuck=%v",
 			got.Done, got.Total, got.Stuck, before.Done, before.Total, before.Stuck)
 	}
@@ -76,50 +72,92 @@ func TestEpicSetAppliesTheStoredFieldsOnly(t *testing.T) {
 	}
 }
 
-// The flag must move, or no -demo could show an activation — and the slot must
-// be held, or the fixture reaches a board furrow refuses to produce.
-func TestEpicActivateMovesTheFlagAndHoldsTheSlot(t *testing.T) {
+// The lane must move, or no -demo could show a box opened for work — and the
+// limit must hold, or the fixture reaches a board furrow refuses to produce.
+func TestEpicMoveChangesTheLaneAndHoldsTheLimit(t *testing.T) {
 	p := New()
 
-	// e-c4mt shares e-fw2m's repo, and e-fw2m is the fixture's active box.
-	if err := p.EpicActivate("e-c4mt", ""); err == nil {
-		t.Error("a second active box for tomo/kyushu-trip was accepted — " +
+	// e-c4mt uses the repo the fixture's two active boxes use, and two is the
+	// limit.
+	if _, err := p.EpicMove("e-c4mt", "active", ""); err == nil {
+		t.Error("a third active box for tomo/kyushu-trip was accepted — " +
 			"that is a board furrow cannot produce")
 	}
-	if fixtureBox(t, p, "e-c4mt").Active {
-		t.Error("the refused activate set the flag anyway")
+	if got := fixtureBox(t, p, "e-c4mt").Lane.Name; got != "shortlist" {
+		t.Errorf("the refused move left the box in %q, want shortlist", got)
 	}
 
-	// Freeing the slot makes the same activate land.
-	prev, err := p.EpicDeactivate("e-fw2m")
+	// Freeing a slot makes the same move land.
+	res, err := p.EpicMove("e-fw2m", "someday", "")
 	if err != nil {
-		t.Fatalf("deactivate: %v", err)
+		t.Fatalf("move out of the active lane: %v", err)
 	}
-	if fixtureBox(t, p, "e-fw2m").Active {
-		t.Error("deactivate did not clear the flag")
+	if got := fixtureBox(t, p, "e-fw2m").Lane; got != board.FixtureEpicLane("someday") {
+		t.Errorf("lane = %+v, want someday with its role", got)
 	}
-	// The fixture keeps no activation log, so it must not invent a suggestion.
-	if prev.ID != "" {
-		t.Errorf("previous = %+v, want empty — the fixture has no activation log to compute one from", prev)
+	// The fixture keeps no activation stamps, so it must not invent a suggestion,
+	// and a move to an open lane leaves nothing to disclose.
+	if res.Previous.ID != "" || res.LeftOpen != nil {
+		t.Errorf("report = %+v, want empty", res)
 	}
-	if err := p.EpicActivate("e-c4mt", "テスト: 理由も受け取る"); err != nil {
-		t.Fatalf("activate after the slot was freed: %v", err)
+	if _, err := p.EpicMove("e-c4mt", "active", "テスト: 理由も受け取る"); err != nil {
+		t.Fatalf("move into the slot just freed: %v", err)
 	}
-	if !fixtureBox(t, p, "e-c4mt").Active {
-		t.Error("activate did not set the flag")
-	}
-
-	if err := p.EpicActivate("e-nope", ""); err == nil {
-		t.Error("activating an unknown box was accepted")
+	if !fixtureBox(t, p, "e-c4mt").Lane.Active {
+		t.Error("the move did not land")
 	}
 
-	// A box naming no repo has no slot to hold, so furrow refuses it outright.
-	bare, err := p.EpicAdd("repo を持たない箱", board.EpicAddOptions{})
+	if _, err := p.EpicMove("e-nope", "active", ""); err == nil {
+		t.Error("moving an unknown box was accepted")
+	}
+	if _, err := p.EpicMove("e-c4mt", "no-such-lane", ""); err == nil {
+		t.Error("an unknown lane was accepted")
+	}
+
+	// A box with no task uses no repo, so it takes no slot and no limit stops it.
+	bare, err := p.EpicAdd("task を持たない箱", board.EpicAddOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.EpicActivate(bare, ""); err == nil {
-		t.Error("a repo-less box was activated")
+	if _, err := p.EpicMove(bare, "active", ""); err != nil {
+		t.Errorf("a box using no repo was refused the active lane: %v", err)
+	}
+}
+
+// furrow reports stuck of active boxes alone, so a box leaving the lane must
+// not keep saying it.
+func TestLeavingTheActiveLaneEndsStuck(t *testing.T) {
+	p := New()
+	if !fixtureBox(t, p, "e-9wtv").Stuck {
+		t.Fatal("premise: e-9wtv is the fixture's stuck box")
+	}
+	if _, err := p.EpicMove("e-9wtv", "standing", ""); err != nil {
+		t.Fatal(err)
+	}
+	if fixtureBox(t, p, "e-9wtv").Stuck {
+		t.Error("a box outside the active lane is still reported stuck")
+	}
+}
+
+// The served order is furrow's: the board's epic lanes, by id inside one. A
+// move re-files the box, as the re-read of a real board would.
+func TestBoxesAreServedInLaneOrder(t *testing.T) {
+	p := New()
+	ids := func() string {
+		var out []string
+		for _, e := range p.Board().EpicsAll() {
+			out = append(out, e.ID)
+		}
+		return strings.Join(out, " ")
+	}
+	if got, want := ids(), "e-9wtv e-fw2m e-c4mt e-m8kd e-7q1m e-p3dx e-2b7h e-3v8p"; got != want {
+		t.Errorf("order = %s\n want %s", got, want)
+	}
+	if _, err := p.EpicMove("e-9wtv", "dropped", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(), "e-fw2m e-c4mt e-m8kd e-7q1m e-p3dx e-2b7h e-3v8p e-9wtv"; got != want {
+		t.Errorf("order after the move = %s\n want %s", got, want)
 	}
 }
 
@@ -174,17 +212,17 @@ func TestEpicDepAddAndRm(t *testing.T) {
 	}
 }
 
-// A new box is never active, and its id does not collide with a task's.
+// A new box enters the default lane, and its id does not collide with a task's.
 func TestEpicAddServesTheBox(t *testing.T) {
 	p := New()
 	id, err := p.EpicAdd("新しい箱", board.EpicAddOptions{
-		Goal: "ゴール", Labels: []string{"gear"}, Repos: []string{"tomo/kyushu-trip"},
+		Goal: "ゴール", Labels: []string{"gear"},
 	})
 	if err != nil {
 		t.Fatalf("epic add: %v", err)
 	}
 	got := fixtureBox(t, p, id)
-	if got.Title != "新しい箱" || got.Goal != "ゴール" || got.Active {
+	if got.Title != "新しい箱" || got.Goal != "ゴール" || !got.Lane.Default {
 		t.Errorf("added box = %+v", got)
 	}
 	if _, err := p.EpicAdd("   ", board.EpicAddOptions{}); err == nil {
@@ -293,43 +331,32 @@ func TestEpicWriteDoesNotRaceWithAReader(t *testing.T) {
 			for _, e := range b.Epics() {
 				_ = e.Title
 				_ = e.MetaKeys()
-				_ = b.ActiveHolder(e.ID)
+				_, _ = b.ActiveClash(e.ID)
 			}
 		}
 	}()
 
-	// e-9wtv shares the fixture active box's repo, so free the slot first —
-	// otherwise every activate below is a refusal and the loop proves nothing.
-	if _, err := p.EpicDeactivate("e-fw2m"); err != nil {
-		t.Fatal(err)
-	}
 	for i := 0; i < 20; i++ {
 		goal := "並行に書くゴール"
 		if err := p.EpicSet("e-c4mt", board.EpicPatch{Goal: &goal}); err != nil {
 			t.Fatalf("set %d: %v", i, err)
 		}
-		if err := p.EpicActivate("e-9wtv", ""); err != nil {
-			t.Fatalf("activate %d: %v", i, err)
-		}
-		if _, err := p.EpicDeactivate("e-9wtv"); err != nil {
-			t.Fatalf("deactivate %d: %v", i, err)
+		for _, lane := range []string{"someday", "active"} {
+			if _, err := p.EpicMove("e-9wtv", lane, ""); err != nil {
+				t.Fatalf("move %d to %s: %v", i, lane, err)
+			}
 		}
 	}
 	close(stop)
 	wg.Wait()
 }
 
-// Closing a box is two writes furrow does as one, and the fixture must not
-// serve a state furrow cannot produce: closed AND active is such a state.
 // Settling the other boxes' waits is the same rule EpicDepRm follows — the →N
 // readout must not count an edge that is no longer waiting.
 func TestEpicDoneClosesTheBoxAndSettlesTheWaitsOnIt(t *testing.T) {
 	p := New()
 	if got := fixtureBox(t, p, "e-c4mt").OpenDeps; !slices.Contains(got, "e-fw2m") {
 		t.Fatalf("the fixture must start with e-c4mt waiting on e-fw2m, got %v", got)
-	}
-	if !fixtureBox(t, p, "e-fw2m").Active {
-		t.Fatal("the fixture's e-fw2m must start ACTIVE — this test is about the slot")
 	}
 
 	res, err := p.EpicDone("e-fw2m")
@@ -340,11 +367,8 @@ func TestEpicDoneClosesTheBoxAndSettlesTheWaitsOnIt(t *testing.T) {
 		t.Errorf("previous = %+v, want the zero value — the fixture keeps no activation log", res.Previous)
 	}
 	box := fixtureBox(t, p, "e-fw2m")
-	if box.Closed.IsZero() {
-		t.Error("done must stamp Closed")
-	}
-	if box.Active {
-		t.Error("done must vacate the active slot; closed AND active is a board furrow cannot produce")
+	if !box.Lane.Done || box.ClosedAt.IsZero() {
+		t.Errorf("lane %+v, closed %v — done must file the box in the done lane and stamp it", box.Lane, box.ClosedAt)
 	}
 	if got := fixtureBox(t, p, "e-c4mt").OpenDeps; slices.Contains(got, "e-fw2m") {
 		t.Errorf("open deps = %v, want the wait on the just-closed box settled", got)
@@ -356,27 +380,31 @@ func TestEpicDoneClosesTheBoxAndSettlesTheWaitsOnIt(t *testing.T) {
 		}
 	}
 	if p.Board().Epic("e-fw2m") == nil {
-		t.Error("a closed box must still resolve — reopen has nothing to name otherwise")
+		t.Error("a closed box must still resolve — the way back has nothing to name otherwise")
 	}
 }
 
-// Reopening is the mirror, minus the activation: furrow refuses to chain the
-// two, so a fixture that re-activated would teach the UI a promise the real
-// store never keeps.
-func TestEpicReopenRevivesTheBoxButNotItsSlot(t *testing.T) {
+// Moving out of a closed lane is the mirror. A move from one closed lane to the
+// other is not: furrow keeps the day the box was first closed.
+func TestEpicMoveOutOfAClosedLaneReopensTheBox(t *testing.T) {
 	p := New()
+	was := fixtureBox(t, p, "e-2b7h").ClosedAt
+	if _, err := p.EpicMove("e-2b7h", "dropped", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := fixtureBox(t, p, "e-2b7h").ClosedAt; !got.Equal(was) {
+		t.Errorf("closed at %v after a move between closed lanes, want %v kept", got, was)
+	}
+
 	if _, err := p.EpicDone("e-fw2m"); err != nil {
 		t.Fatalf("epic done: %v", err)
 	}
-	if err := p.EpicReopen("e-fw2m"); err != nil {
-		t.Fatalf("epic reopen: %v", err)
+	if _, err := p.EpicMove("e-fw2m", "someday", ""); err != nil {
+		t.Fatalf("the way back: %v", err)
 	}
 	box := fixtureBox(t, p, "e-fw2m")
-	if !box.Closed.IsZero() {
-		t.Error("reopen must clear the closing stamp")
-	}
-	if box.Active {
-		t.Error("reopen must leave the box INACTIVE — furrow never chains the two")
+	if box.Lane.Closed || !box.ClosedAt.IsZero() {
+		t.Errorf("lane %+v, closed %v — an open box carries no stamp", box.Lane, box.ClosedAt)
 	}
 	if got := fixtureBox(t, p, "e-c4mt").OpenDeps; !slices.Contains(got, "e-fw2m") {
 		t.Errorf("open deps = %v, want the wait on the reopened box back", got)
