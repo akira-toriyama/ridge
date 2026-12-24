@@ -838,6 +838,13 @@ func TestLanesFromDropsTerminalLanesFromNext(t *testing.T) {
 	if !got["done"].Terminal || !got["icebox"].Terminal || got["ready"].Terminal || got["inbox"].Terminal || got["in-progress"].Terminal {
 		t.Errorf("Terminal must mirror terminal exactly: %+v", lanes)
 	}
+	// `furrow next` leaves a terminal lane out whatever a start date says, so
+	// no task there may read as held back by one.
+	for name, l := range got {
+		if l.StartIgnored != (name == "done" || name == "icebox") {
+			t.Errorf("%s: StartIgnored = %t before any row is read", name, l.StartIgnored)
+		}
+	}
 }
 
 // furrow #331 (board layout v10): a task carries a repeat rule, and closing

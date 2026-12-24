@@ -379,12 +379,12 @@ func epicLaneOf(rules board.EpicRules, name string) board.EpicLane {
 	return board.EpicLane{Name: name}
 }
 
-// markStartIgnored marks the lanes of [start].ignore_lanes, which
+// markStartIgnored marks the next lanes of [start].ignore_lanes, which
 // `furrow board --json` does not carry: a row that is actionable although its
-// start is ahead proves its lane is one. A lane holding no such row stays
-// unmarked, which costs nothing on this snapshot, since the mark only speaks
-// for tasks whose start is ahead; a task moved into one mid-session reads as
-// held back until the re-read brings its own row.
+// start is ahead proves its lane is one. Only a next lane can hold such a row;
+// lanesFrom marks the terminal ones. A lane holding none stays unmarked, so
+// there a task blocked by a dep, or one moved in since the last read, still
+// reads as held back by its start.
 func markStartIgnored(lanes []board.Lane, rows []taskJSON) {
 	now := board.Now()
 	for _, r := range rows {
@@ -604,7 +604,10 @@ func lanesFrom(cfg boardJSON) []board.Lane {
 			Next:     inNext[name] && !inTerminal[name],
 			Done:     name == cfg.DoneLane,
 			Terminal: inTerminal[name],
-			WIP:      wipDefaults[name],
+			// Not from [start].ignore_lanes, which the board JSON lacks: what
+			// keeps a task here out of `furrow next` is the lane, not its start.
+			StartIgnored: inTerminal[name] || name == cfg.DoneLane,
+			WIP:          wipDefaults[name],
 		})
 	}
 	return lanes

@@ -158,8 +158,9 @@ type Lane struct {
 	// Terminal is furrow's own `terminal` set (board --json): settled, not
 	// open. IsTerminal reads it.
 	Terminal bool
-	// StartIgnored says a start date still ahead does not hold a task back
-	// here ([start].ignore_lanes, or the done lane). Actionable reads it.
+	// StartIgnored says a start date still ahead is not what holds a task back
+	// here: a lane of [start].ignore_lanes, or a terminal one, which `furrow
+	// next` leaves out whatever the date says. Actionable reads it.
 	StartIgnored bool
 	WIP          int // 0 = unset. RENDERED, never enforced — GitHub Projects parity.
 }

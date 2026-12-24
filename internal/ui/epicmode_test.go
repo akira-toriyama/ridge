@@ -1256,6 +1256,48 @@ func TestEpicCloseNoteCarriesWhatTheStoreLeftOpen(t *testing.T) {
 	}
 }
 
+// A box in a closed lane can go to the other closed one. Nothing closes, and
+// furrow answers such a move without open_members: neither the gate nor the
+// landing note may speak of a close, or of a board furrow could not read.
+func TestAMoveBetweenClosedLanesIsNotWordedAsAClose(t *testing.T) {
+	m, _ := storeFirstModel(t)
+	m.sliceEpicAll = true
+	sliceOnEpicAxis(t, m, "e-shut")
+	press(m, "m")
+	if read := chooseLane(t, m, "dropped"); read != nil {
+		m.Update(read())
+	}
+	gate := ansiStrip(m.renderEpicConfirm(m.b.Epic("e-shut"), 72)) + m.status
+	if !strings.Contains(gate, "closes nothing") || strings.Contains(gate, "close this box") || strings.Contains(gate, "still open") {
+		t.Errorf("the gate words a close: %s", gate)
+	}
+	cmd := m.onEpicKey(keyMsg("enter"))
+	if cmd == nil {
+		t.Fatal("the move queued no write")
+	}
+	m.onPersistDone(cmd().(persistDoneMsg))
+	if want := "epic move e-shut dropped"; !strings.HasPrefix(m.status, want) || strings.Contains(m.status, "left open") {
+		t.Errorf("status = %q, want %q and no disclosure", m.status, want)
+	}
+}
+
+// A lane made a closed one under its boxes (epic.lanes.closed) leaves them
+// closed with no stamp, and furrow serves `closed: null`.
+func TestAClosedBoxWithNoStampShowsNoDay(t *testing.T) {
+	m := boardModel(t, 240, 50)
+	box := board.EpicInfo{ID: "e-x", Title: "箱", Lane: board.FixtureEpicLane("achieved")}
+	if got := ansiStrip(m.boxHead(&box)); got != "e-x 箱  closed" {
+		t.Errorf("head = %q", got)
+	}
+	if got := epicLaneCell(&box); got != "achieved — closed" {
+		t.Errorf("lane cell = %q", got)
+	}
+	box.ClosedAt = time.Date(2026, 7, 15, 3, 0, 0, 0, time.UTC)
+	if got := epicLaneCell(&box); got != "achieved — closed 2026-07-15" {
+		t.Errorf("lane cell = %q", got)
+	}
+}
+
 // The close's landing note has a headless frame: the disclosure leads and
 // the previous-active chip's long title is what the 240-cell row loses.
 func TestEpicDoneLeftDemoKeepsTheDisclosureOnTheRow(t *testing.T) {

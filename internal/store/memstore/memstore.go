@@ -657,6 +657,7 @@ func (p *Store) EpicDone(id string) (board.EpicMoveReport, error) {
 // RECOMPUTED here, but leaving a wait on a box just closed in the `→N` readout
 // is not "not recomputing", it is stale — the rule EpicDepRm already follows.
 func (p *Store) moveTo(id string, dst board.EpicLane) (board.EpicMoveReport, error) {
+	closes := false
 	err := p.editEpicSet(func(epics []board.EpicInfo) error {
 		target := indexEpic(epics, id)
 		if target < 0 {
@@ -675,7 +676,7 @@ func (p *Store) moveTo(id string, dst board.EpicLane) (board.EpicMoveReport, err
 			return nil
 		}
 		e.ClosedAt = time.Time{}
-		if dst.Closed {
+		if closes = dst.Closed; closes {
 			e.ClosedAt = board.Now().UTC().Truncate(time.Second)
 		}
 		for i := range epics {
@@ -689,7 +690,7 @@ func (p *Store) moveTo(id string, dst board.EpicLane) (board.EpicMoveReport, err
 		}
 		return nil
 	})
-	if err != nil || !dst.Closed {
+	if err != nil || !closes {
 		return board.EpicMoveReport{}, err
 	}
 	return board.EpicMoveReport{LeftOpen: p.leftOpen(id)}, nil

@@ -344,9 +344,10 @@ type EpicMoveReport struct {
 	// Previous is the where-to-return suggestion, for a box that left the
 	// active lane or closed.
 	Previous EpicPrevious
-	// LeftOpen is furrow's open_members, answered by a move into a closed lane
-	// alone (the caller knows which lane it asked for): the members still in a
-	// non-terminal lane when the box closed, in furrow's read order. A nil slice is the
+	// LeftOpen is furrow's open_members: the members still in a non-terminal
+	// lane when the box closed, in furrow's read order. Only a move that closed
+	// the box answers it — out of an open lane, into a closed one, which the
+	// caller knows. For such a move a nil slice is the
 	// wire's null — furrow could not read the board after the write — and the
 	// caller says it could not look; an empty non-nil slice is the answer
 	// "none". The two stay apart because an unreadable board rendered as

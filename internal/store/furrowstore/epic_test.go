@@ -501,6 +501,14 @@ func TestContractEpicDoneAndTheWayBack(t *testing.T) {
 		t.Errorf("left open = %+v, want %s", res.LeftOpen, left)
 	}
 
+	// Between two closed lanes nothing closes, so nothing is disclosed.
+	if res, err = p.EpicMove(id, dropped, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res.LeftOpen != nil {
+		t.Errorf("a move between closed lanes disclosed %+v", res.LeftOpen)
+	}
+
 	if _, err := p.EpicMove(id, open, ""); err != nil {
 		t.Fatalf("the way back: %v", err)
 	}

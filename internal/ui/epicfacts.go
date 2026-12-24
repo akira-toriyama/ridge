@@ -158,9 +158,19 @@ func (m *Model) boxHead(e *board.EpicInfo) string {
 func (m *Model) boxHeadParts(e *board.EpicInfo) (chip, title, closed string) {
 	chip, title = m.th.chipAlt.Render(e.ID), m.th.base.Render(e.Title)
 	if e.Lane.Closed {
-		closed = m.th.dim.Render("  closed " + e.ClosedAt.In(board.Zone()).Format("2006-01-02"))
+		closed = m.th.dim.Render("  " + closedOn(e))
 	}
 	return chip, title, closed
+}
+
+// closedOn is a closed box's state with the day it was closed on. A box has no
+// day when its lane was made a closed one under it (epic.lanes.closed): furrow
+// stamps a move, and none happened.
+func closedOn(e *board.EpicInfo) string {
+	if e.ClosedAt.IsZero() {
+		return "closed"
+	}
+	return "closed " + e.ClosedAt.In(board.Zone()).Format("2006-01-02")
 }
 
 // boxMeta is furrow's own words for a box, in the order both surfaces state

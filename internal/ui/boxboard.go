@@ -44,9 +44,9 @@ const (
 	boxSelGutter = 2
 )
 
-// boxNoRepo is the group a repo-less box lands in. furrow refuses to ACTIVATE
-// one, but it will happily hold one, so the view must have somewhere to put it
-// rather than dropping it out of an "every box" overview.
+// boxNoRepo is the group a repo-less box lands in: one that has no task, or
+// drafts alone. The view must have somewhere to put it rather than dropping it
+// out of an "every box" overview.
 //
 // The empty string is the KEY, not the label: a repo really named "(no repo)"
 // would otherwise merge into it. Nothing furrow serves is repo-named "", since

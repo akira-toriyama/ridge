@@ -294,6 +294,8 @@ func (m *Model) noteEpicStage() {
 			m.note("box %s · lane — ⏎ confirms · esc backs out", e.id)
 		case !e.closeFresh:
 			m.note("close %s — %s · esc backs out", e.id, e.closeNote)
+		case box.Lane.Closed:
+			m.note("move %s to %s — closed already, so this closes nothing · ⏎ confirms · esc backs out", e.id, e.moveTo.Name)
 		default:
 			// furrow closes a box with open members at exit 0, so this line is
 			// the ONLY thing standing between one keystroke and a box closed
@@ -696,10 +698,13 @@ func (m *Model) commitEpicConfirm(box *board.EpicInfo) tea.Cmd {
 // furrow answers `previous` for a box closed from any lane, and "where to
 // return" for a slot nobody gave up is an instruction about nothing. The
 // disclosure of what a close left open always rides along: it is the only place
-// the gate's count is confirmed by the store.
+// the gate's count is confirmed by the store. A move between two closed lanes
+// closes nothing and `epic move` then answers no open_members at all, which must
+// not be worded as furrow failing to read them.
 func (m *Model) epicMove(id, from string, dst board.EpicLane, reason string) tea.Cmd {
 	src := m.b.EpicLane(from)
 	wasActive := src != nil && src.Active
+	closes := dst.Closed && (src == nil || !src.Closed)
 	label, run := "epic move "+id+" "+dst.Name, func(p board.Provider) (board.EpicMoveReport, error) {
 		return p.EpicMove(id, dst.Name, reason)
 	}
@@ -722,7 +727,7 @@ func (m *Model) epicMove(id, from string, dst board.EpicLane, reason string) tea
 		// not clear on its own — for 43% of the real board's boxes (the
 		// share whose title is 16 cells or more, measured 2026-09-28).
 		var parts []string
-		if dst.Closed {
+		if closes {
 			parts = append(parts, leftOpenLine(res.LeftOpen))
 		}
 		if wasActive && res.Previous.ID != "" {
@@ -1048,7 +1053,7 @@ func (e *epicState) inputTitle() string {
 // closed on.
 func epicLaneCell(box *board.EpicInfo) string {
 	if box.Lane.Closed {
-		return box.Lane.Name + " — closed " + box.ClosedAt.In(board.Zone()).Format("2006-01-02")
+		return box.Lane.Name + " — " + closedOn(box)
 	}
 	return box.Lane.Name
 }
@@ -1179,7 +1184,12 @@ func (m *Model) renderEpicConfirm(box *board.EpicInfo, inner int) string {
 	th := m.th
 	hdr := "close this box — " + m.epic.moveTo.Name
 	detail := m.epic.closeNote
-	if m.epic.closeFresh {
+	switch {
+	case !m.epic.closeFresh:
+	case box.Lane.Closed:
+		hdr = "move this closed box — " + m.epic.moveTo.Name
+		detail = "It is closed already, in " + box.Lane.Name + ", so this closes nothing: only the closed lane it stands in changes."
+	default:
 		// furrow closes a box with open members at exit 0 (measured on
 		// v5.0.0), so this count is the entire warning that exists, and it is
 		// furrow's own set (Board.OpenMembers), not Total − Done. Saying the
