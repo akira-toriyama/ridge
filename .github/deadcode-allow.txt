@@ -1,0 +1,2 @@
+internal/board/board.go SetClock  # the tests of board, furrowstore, memstore and ui set the clock and the zone
+internal/store/memstore/memstore.go NewWith  # the tests of memstore and ui serve a board of their own

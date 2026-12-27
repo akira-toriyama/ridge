@@ -10,6 +10,7 @@
 # Deliberate deltas from CI, named so "mirror" stays honest:
 #   + gofmt guard        (CI has no format step; false-red only, cheap)
 #   - go-bite            (needs a BASE..HEAD pair; inherently CI-only)
+#   - go-deadcode        (its script and its docs are in akira-toriyama/.github)
 #   - linux+macos matrix (this box's OS only; ridge has no OS-conditional code)
 set -euo pipefail
 cd "$(dirname "$0")/.."
