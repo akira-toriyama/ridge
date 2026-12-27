@@ -134,7 +134,7 @@ var isValues = map[string]bool{
 }
 
 // presenceValues is `furrow vocab query-presence` minus the fields the
-// fixture does not carry (assignee-repo, claim, follows — furrow v11) — the
+// fixture does not carry (assignee-repo, follows — furrow v11) — the
 // vocabulary no:/has: take. Note the plurals: furrow has `deps` and `refs`, never `dep`.
 var presenceValues = map[string]bool{
 	"label": true, "repo": true, "epic": true, "value": true,

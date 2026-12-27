@@ -198,10 +198,10 @@ func (m *Model) boxMeta(e *board.EpicInfo, full bool) []string {
 			meta = append(meta, fmt.Sprintf("waits on %d", n))
 		}
 	}
-	if len(e.MemberRepos) > 0 {
+	if len(e.Repos) > 0 {
 		// Where the box belongs, not what it uses (board.EpicInfo): a box whose
 		// tasks are all done still names its repo here.
-		meta = append(meta, "repos "+strings.Join(e.MemberRepos, ","))
+		meta = append(meta, "repos "+strings.Join(e.Repos, ","))
 	}
 	if full {
 		if len(e.Labels) > 0 {

@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -67,6 +67,10 @@ func wantKind(t *testing.T, err error, kind string) {
 func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	p, dir := newLabProvider(t)
 	labAdd(t, dir, "種タスク") // seeds lab/lab as a known repo
+	// furrow writes only a meta key the board defines, as the type it gives it.
+	for key, typ := range map[string]string{"origin": "string", "zzz": "string", "days": "number"} {
+		lab(t, dir, "furrow", "config", "set", "meta."+key+".type", typ)
+	}
 
 	// `epic add --json` answers ONE object shaped like an `epic ls` row (minus
 	// progress/stuck), and a leading dash in the title needs `--` exactly as
@@ -94,8 +98,8 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	if !got.Lane.Default || got.Lane.Active {
 		t.Errorf("a new box is in %+v, want the board's default epic lane — opening one is a separate act", got.Lane)
 	}
-	if len(got.Repos)+len(got.MemberRepos) != 0 {
-		t.Errorf("a box with no task has repos %v / %v, want none", got.Repos, got.MemberRepos)
+	if len(got.SlotRepos)+len(got.Repos) != 0 {
+		t.Errorf("a box with no task has repos %v / %v, want none", got.SlotRepos, got.Repos)
 	}
 
 	// One `epic set` carries the whole patch.
@@ -103,7 +107,7 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 	if err := p.EpicSet(id, board.EpicPatch{
 		Title: &title, Goal: &goal,
 		AddLabels: []string{"box"}, RmLabels: []string{"tui"},
-		SetMeta: map[string]string{"origin": "contract", "zzz": "last"},
+		SetMeta: map[string]string{"origin": "contract", "zzz": "last", "days": "1.5"},
 	}); err != nil {
 		t.Fatalf("epic set: %v", err)
 	}
@@ -118,8 +122,16 @@ func TestContractEpicAddAndSetRoundTrip(t *testing.T) {
 		t.Errorf(`goal = %q, want "" — --clear-goal is furrow's clear`, got.Goal)
 	case !contains(got.Labels, "box") || contains(got.Labels, "tui"):
 		t.Errorf("labels = %v, want [box]", got.Labels)
-	case got.Meta["origin"] != "contract" || got.Meta["zzz"] != "last":
-		t.Errorf("meta = %v, want origin=contract zzz=last", got.Meta)
+	case !maps.Equal(got.Meta, map[string]string{"origin": "contract", "zzz": "last", "days": "1.5"}):
+		t.Errorf("meta = %v, want origin=contract zzz=last days=1.5", got.Meta)
+	}
+
+	// A key the board does not define is furrow's refusal, and its message is
+	// what the overlay shows: it names the keys there are.
+	err = p.EpicSet(id, board.EpicPatch{SetMeta: map[string]string{"orign": "x"}})
+	wantKind(t, err, "validation")
+	if !strings.Contains(err.Error(), "days, origin, zzz") {
+		t.Errorf("the refusal must name the board's keys: %v", err)
 	}
 
 	// --rm-meta takes the KEY, not k=v.
@@ -181,7 +193,7 @@ func TestContractEpicMoveHoldsTheLimitPerRepo(t *testing.T) {
 	}
 	b := reload()
 	for _, id := range boxes[:limit] {
-		if e := b.Epic(id); !e.Lane.Active || !contains(e.Repos, "lab/lab") || !contains(e.MemberRepos, "lab/lab") {
+		if e := b.Epic(id); !e.Lane.Active || !contains(e.SlotRepos, "lab/lab") || !contains(e.Repos, "lab/lab") {
 			t.Fatalf("%s after the move: %+v, want it active and using lab/lab", id, e)
 		}
 	}
@@ -579,24 +591,27 @@ func TestEpicRulesComeFromTheRoleKeys(t *testing.T) {
 	}
 }
 
-// Which lanes ignore a start date is read off the rows, since `furrow board`
-// does not say: an actionable row whose start is ahead proves its lane does.
-func TestStartIgnoringLanesAreReadOffTheRows(t *testing.T) {
-	now := time.Date(2026, 9, 1, 3, 0, 0, 0, time.UTC)
-	defer board.SetClock(func() time.Time { return now }, nil)()
-	ahead, past := now.Add(time.Hour), now.Add(-time.Hour)
-	lanes := []board.Lane{{Name: "backlog"}, {Name: "ready"}, {Name: "doing"}, {Name: "done"}}
-	markStartIgnored(lanes, []taskJSON{
-		{Lane: "backlog", Start: &ahead},
-		{Lane: "ready", Start: &past, Actionable: true},
-		{Lane: "ready", Actionable: true},
-		{Lane: "doing", Start: &ahead, Actionable: true},
-		{Lane: "gone", Start: &ahead, Actionable: true},
-	})
-	for _, l := range lanes {
-		if l.StartIgnored != (l.Name == "doing") {
-			t.Errorf("%s: StartIgnored = %t — only doing holds a row that proves it", l.Name, l.StartIgnored)
-		}
+// A board gives each meta key a JSON type, and one value that is not a string
+// once failed the decode of every epic row, which left ridge with no board at
+// all. Each type reads as the text `--meta key=<text>` takes.
+func TestEpicMetaReadsEveryTypeABoardCanDefine(t *testing.T) {
+	var rows []epicJSON
+	if err := json.Unmarshal([]byte(`[{"id":"e-x","meta":{
+		"text":"会議 \"A\"","digits":"3","number":1.5,"flag":true,
+		"list":["日本", "<b>"],"object":{
+			"a": [1, 2]
+		}}},{"id":"e-y","meta":{}}]`), &rows); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"text": `会議 "A"`, "digits": "3", "number": "1.5", "flag": "true",
+		"list": `["日本","<b>"]`, "object": `{"a":[1,2]}`,
+	}
+	if got := rows[0].toEpicInfo(board.EpicRules{}).Meta; !maps.Equal(got, want) {
+		t.Errorf("meta = %q, want %q", got, want)
+	}
+	if got := rows[1].toEpicInfo(board.EpicRules{}).Meta; len(got) != 0 {
+		t.Errorf("meta = %q, want none", got)
 	}
 }
 

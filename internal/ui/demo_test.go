@@ -45,6 +45,7 @@ func TestDemoSubjectsAreTheFixtureRowsTheyWereWrittenFor(t *testing.T) {
 		{"demoEditTask", "t-9sa6", task(m.demoEditTask)},
 		{"demoRefsTask", "t-9sa6", task(m.demoRefsTask)},
 		{"demoMixedDepsTask", "t-jv3j", task(m.demoMixedDepsTask)},
+		{"demoFreedTask", "t-9m2q", task(m.demoFreedTask)},
 		{"demoMostDepsTask", "t-t38k", task(m.demoMostDepsTask)},
 		{"demoRootTask", "t-ehk7", task(m.demoRootTask)},
 		{"demoEpicDepsTask", "t-y4st", task(m.demoEpicDepsTask)},
@@ -219,9 +220,9 @@ func renamedFixture(t *testing.T) *board.Board {
 func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 	one := []board.ChecklistItem{{Text: "one"}}
 	two := []board.ChecklistItem{{Text: "one"}, {Text: "two"}}
-	openBox := board.EpicInfo{ID: "e-open", Title: "open", Repos: []string{"r/a"}}
-	held := board.EpicInfo{ID: "e-held", Title: "held", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}}
-	held2 := board.EpicInfo{ID: "e-held2", Title: "held too", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}}
+	openBox := board.EpicInfo{ID: "e-open", Title: "open", Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}}
+	held := board.EpicInfo{ID: "e-held", Title: "held", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}}
+	held2 := board.EpicInfo{ID: "e-held2", Title: "held too", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}}
 	task := func(f func(string) (*board.Task, error)) func(*Model) (string, error) {
 		return func(*Model) (string, error) { x, err := f("t"); return idOf(x), err }
 	}
@@ -250,6 +251,15 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 			{ID: "t-b", Title: "b", Status: "done", Priority: 2},
 			{ID: "t-c", Title: "c", Status: "done", Priority: 3},
 		}, nil, func(m *Model) (string, error) { return task(m.demoMixedDepsTask)(m) }},
+		{"freed: one dep still open", []*board.Task{
+			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Deps: []string{"t-b", "t-c"}},
+			{ID: "t-b", Title: "b", Status: "done", Priority: 2},
+			{ID: "t-c", Title: "c", Status: "backlog", Priority: 3},
+		}, nil, func(m *Model) (string, error) { return task(m.demoFreedTask)(m) }},
+		{"freed: it is parked", []*board.Task{
+			{ID: "t-a", Title: "a", Status: "icebox", Priority: 1, Deps: []string{"t-b"}},
+			{ID: "t-b", Title: "b", Status: "done", Priority: 2},
+		}, nil, func(m *Model) (string, error) { return task(m.demoFreedTask)(m) }},
 		{"root: the blocker waits on something itself", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Deps: []string{"t-b"}},
 			{ID: "t-b", Title: "b", Status: "backlog", Priority: 2, Deps: []string{"t-c"}},
@@ -261,15 +271,15 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 			func(m *Model) (string, error) { return task(m.demoEpicDepsTask)(m) }},
 		{"rich box: its repo has a slot left", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a", "r/b"}},
-		}, []board.EpicInfo{openBox, held, {ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, {ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 		{"rich box: no goal", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}},
-		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 		{"rich box: it is the active one", []*board.Task{
 			{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}},
-		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Goal: "g", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
+		}, []board.EpicInfo{openBox, held, held2, {ID: "e-x", Title: "x", Goal: "g", Lane: board.FixtureEpicLane("active"), Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}}},
 			func(m *Model) (string, error) { x, err := m.demoRichBox("t"); return x.ID, err }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,7 +295,7 @@ func TestDemoSelectorsRefuseTheNearMiss(t *testing.T) {
 	// everything.
 	m := New(memstore.NewWith(board.NewBoard([]*board.Task{
 		{ID: "t-a", Title: "a", Status: "backlog", Priority: 1, Repos: []string{"r/a"}, Labels: []string{"l"}, Checklist: two, Refs: []string{"a.go:1", "https://x"}},
-	}, openBox, held, held2, board.EpicInfo{ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}})), Options{})
+	}, openBox, held, held2, board.EpicInfo{ID: "e-x", Title: "x", Goal: "g", Repos: []string{"r/a"}, SlotRepos: []string{"r/a"}, Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}})), Options{})
 	if x, err := m.demoEditTask("t"); err != nil || x.ID != "t-a" {
 		t.Errorf("demoEditTask on the full shape: %v, %v", idOf(x), err)
 	}

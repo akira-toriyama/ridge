@@ -98,7 +98,7 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 	}
 
 	// The two repo sets are hand-written the way Done/Total are, so the same
-	// rot check applies: MemberRepos is every member's repos, Repos those of the
+	// rot check applies: Repos is every member's repos, SlotRepos those of the
 	// members that are not finished, shelved or dropped.
 	limit := b.EpicRules().MaxActivePerRepo
 	active, clash, differ := 0, false, false
@@ -116,13 +116,13 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 				}
 			}
 		}
-		if got, want := e.Repos, slices.Sorted(maps.Keys(uses)); !slices.Equal(got, want) {
-			t.Errorf("%s: Repos = %v, its unfinished members use %v", e.ID, got, want)
+		if got, want := e.SlotRepos, slices.Sorted(maps.Keys(uses)); !slices.Equal(got, want) {
+			t.Errorf("%s: SlotRepos = %v, its unfinished members use %v", e.ID, got, want)
 		}
-		if got, want := e.MemberRepos, slices.Sorted(maps.Keys(belongs)); !slices.Equal(got, want) {
-			t.Errorf("%s: MemberRepos = %v, its members name %v", e.ID, got, want)
+		if got, want := e.Repos, slices.Sorted(maps.Keys(belongs)); !slices.Equal(got, want) {
+			t.Errorf("%s: Repos = %v, its members name %v", e.ID, got, want)
 		}
-		differ = differ || len(e.Repos) != len(e.MemberRepos)
+		differ = differ || len(e.SlotRepos) != len(e.Repos)
 		if e.Lane.Closed == e.ClosedAt.IsZero() {
 			t.Errorf("%s: in %s, closed at %v — the stamp and the lane disagree", e.ID, e.Lane.Name, e.ClosedAt)
 		}
@@ -131,7 +131,7 @@ func TestGraphAgreesWithFixtureFacts(t *testing.T) {
 		}
 		if e.Lane.Active {
 			active++
-			for _, r := range e.Repos {
+			for _, r := range e.SlotRepos {
 				if held[r]++; held[r] > limit {
 					t.Errorf("%s has %d active boxes; furrow allows %d", r, held[r], limit)
 				}

@@ -176,14 +176,14 @@ func TestActiveClashReadsRolesAndTheServedLimit(t *testing.T) {
 	at := func(limit int) *Board {
 		rules := EpicRules{Lanes: []EpicLane{lanes["いま"], lanes["あと"], lanes["active"]}, MaxActivePerRepo: limit}
 		return NewStoreBoard(boardLanes, nil, rules, []EpicInfo{
-			{ID: "e-a1", Lane: lanes["いま"], Repos: []string{"o/one", "o/two"}},
-			{ID: "e-a2", Lane: lanes["いま"], Repos: []string{"o/two"}},
+			{ID: "e-a1", Lane: lanes["いま"], SlotRepos: []string{"o/one", "o/two"}},
+			{ID: "e-a2", Lane: lanes["いま"], SlotRepos: []string{"o/two"}},
 			// Its tasks are all done: it belongs to o/one and uses no slot of it.
-			{ID: "e-a3", Lane: lanes["いま"], MemberRepos: []string{"o/one"}},
-			{ID: "e-next", Lane: lanes["あと"], Repos: []string{"o/one", "o/two"}},
-			{ID: "e-free", Lane: lanes["あと"], Repos: []string{"o/three"}},
+			{ID: "e-a3", Lane: lanes["いま"], Repos: []string{"o/one"}},
+			{ID: "e-next", Lane: lanes["あと"], SlotRepos: []string{"o/one", "o/two"}},
+			{ID: "e-free", Lane: lanes["あと"], SlotRepos: []string{"o/three"}},
 			{ID: "e-bare", Lane: lanes["あと"]},
-			{ID: "e-word", Lane: lanes["active"], Repos: []string{"o/three"}},
+			{ID: "e-word", Lane: lanes["active"], SlotRepos: []string{"o/three"}},
 		}, true, "")
 	}
 	for _, c := range []struct {

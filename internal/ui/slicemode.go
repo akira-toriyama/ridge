@@ -364,12 +364,12 @@ func (m *Model) sliceRows() []sliceRow {
 			// already says the first repo, the
 			// `+N` remainder is the only part left worth showing.
 			repo := ""
-			if len(e.MemberRepos) > 0 {
-				repo = board.ShortRepoName(e.MemberRepos[0])
+			if len(e.Repos) > 0 {
+				repo = board.ShortRepoName(e.Repos[0])
 				if strings.HasPrefix(strings.ToLower(e.Title), strings.ToLower(repo)) {
 					repo = ""
 				}
-				if n := len(e.MemberRepos) - 1; n > 0 {
+				if n := len(e.Repos) - 1; n > 0 {
 					repo += fmt.Sprintf("+%d", n)
 				}
 			}

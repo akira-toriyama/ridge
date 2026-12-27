@@ -84,7 +84,7 @@ func TestFurrowErrorLeadsWithTheConflictedPaths(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"error":{"kind":"referenced","subject":"t-x","message":"t-x is referenced","details":{"references":[{"from":"t-y","kind":"dep"}]}}}`,
-		`{"error":{"kind":"claim-held","subject":"t-x","retryable":false,"exit":2,"message":"t-x is claimed by alpha until 2026-12-21T07:24:18Z","details":{"claim":{"by":"alpha","until":"2026-12-21T07:24:18Z"}}}}`,
+		`{"error":{"kind":"ready-blocked","subject":"t-x","retryable":false,"exit":2,"message":"this write would leave t-x in \"ready\" while it waits on t-y (in inbox), so nothing was written","details":{"blocked":[{"id":"t-x","lane":"ready","deps":[{"id":"t-y","lane":"inbox"}]}]}}}`,
 		`{"error":{"kind":"not-found","subject":"t-x","message":"unknown task"}}`,
 	} {
 		env = errorEnvelope{}

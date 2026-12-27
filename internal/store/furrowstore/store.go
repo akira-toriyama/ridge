@@ -7,6 +7,7 @@ package furrowstore
 import (
 	"github.com/akira-toriyama/ridge/internal/board"
 
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -184,28 +185,32 @@ func syncArgs(named map[string]uint64) []string {
 }
 
 // syncProgressJSON is `furrow sync --json` (furrow's app.SyncProgress), the
-// keys read; the three lists are omitted when empty. pending_stash entries
-// are counted, not read.
+// keys read; local_only is omitted when false and the three lists when empty.
+// pending_stash entries are counted, not read.
 type syncProgressJSON struct {
 	Complete        bool              `json:"complete"`
+	LocalOnly       bool              `json:"local_only"`
 	CommittedBodies []string          `json:"committed_bodies"`
 	PendingBodies   []string          `json:"pending_bodies"`
 	PendingStash    []json.RawMessage `json:"pending_stash"`
 }
 
 func (s syncProgressJSON) report() board.SyncReport {
-	return board.SyncReport{Complete: s.Complete, Committed: s.CommittedBodies, Pending: s.PendingBodies, Stash: len(s.PendingStash)}
+	return board.SyncReport{Complete: s.Complete, LocalOnly: s.LocalOnly, Committed: s.CommittedBodies, Pending: s.PendingBodies, Stash: len(s.PendingStash)}
 }
 
 // boardJSON is `furrow board --json`, the lane vocabulary and store pre-flight.
 type boardJSON struct {
-	Lanes       []string `json:"lanes"`
-	NextLanes   []string `json:"next_lanes"`
-	Terminal    []string `json:"terminal"`
-	DoneLane    string   `json:"done_lane"`
-	Writable    bool     `json:"writable"`
-	SchemaState string   `json:"schema_state"`
-	Store       string   `json:"store"`
+	Lanes     []string `json:"lanes"`
+	NextLanes []string `json:"next_lanes"`
+	Terminal  []string `json:"terminal"`
+	DoneLane  string   `json:"done_lane"`
+	// The lanes a start date says nothing in: [start].ignore_lanes, and the done
+	// lane whatever that holds.
+	StartIgnoreLanes []string `json:"start_ignore_lanes"`
+	Writable         bool     `json:"writable"`
+	SchemaState      string   `json:"schema_state"`
+	Store            string   `json:"store"`
 	// The epic half (furrow v12): the board's [epic.lanes] and the role of
 	// each. epic_standing_lane is "" on a board without one.
 	EpicLanes            []string `json:"epic_lanes"`
@@ -263,9 +268,6 @@ type taskJSON struct {
 	// Both null on a task that does not repeat; repeat decodes to "".
 	Repeat       string     `json:"repeat"`
 	RepeatAnchor *time.Time `json:"repeat_anchor"`
-	// Actionable is read for one thing only: which lanes ignore a start date
-	// (markStartIgnored). board.Graph.Actionable is what a surface asks.
-	Actionable bool `json:"actionable"`
 }
 
 // repeatReportJSON is the `repeat_report` key a close's envelope carries when
@@ -294,17 +296,17 @@ func (r *repeatReportJSON) toReport() *board.RepeatReport {
 }
 
 // epicJSON is one `furrow epic ls --all --json` row, and it doubles as the
-// record `epic rm` prints — minus the computed keys (repos, member_repos,
+// record `epic rm` prints — minus the computed keys (repos, slot_repos,
 // progress, stuck, open_deps, waiting), which only the reads carry.
 type epicJSON struct {
-	ID          string            `json:"id"`
-	Title       string            `json:"title"`
-	Goal        string            `json:"goal"`
-	Lane        string            `json:"lane"`
-	Labels      []string          `json:"labels"`
-	Repos       []string          `json:"repos"`
-	MemberRepos []string          `json:"member_repos"`
-	Meta        map[string]string `json:"meta"`
+	ID        string              `json:"id"`
+	Title     string              `json:"title"`
+	Goal      string              `json:"goal"`
+	Lane      string              `json:"lane"`
+	Labels    []string            `json:"labels"`
+	Repos     []string            `json:"repos"`
+	SlotRepos []string            `json:"slot_repos"`
+	Meta      map[string]metaText `json:"meta"`
 	// closed is WHEN the epic entered a closed lane, null outside one. Whether
 	// it is closed is the lane's to say.
 	Closed  *time.Time `json:"closed"`
@@ -328,6 +330,35 @@ type epicJSON struct {
 	Waiting *epicWaitJSON `json:"waiting"`
 }
 
+// metaText is a meta value as `--meta key=<text>` takes it. A board types each
+// key it defines (config.toml's [meta.<key>]), so a value is any JSON value: a
+// string is its own text, and every other one is its JSON on one line.
+type metaText string
+
+// UnmarshalJSON reads a value of any of the types a board can give a key: one
+// that is not a string must not fail the read of every epic.
+func (m *metaText) UnmarshalJSON(raw []byte) error {
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		*m = metaText(s)
+		return nil
+	}
+	var line bytes.Buffer
+	if err := json.Compact(&line, raw); err != nil {
+		return err
+	}
+	*m = metaText(line.String())
+	return nil
+}
+
+func metaTexts(meta map[string]metaText) map[string]string {
+	out := make(map[string]string, len(meta))
+	for k, v := range meta {
+		out[k] = string(v)
+	}
+	return out
+}
+
 // epicWaitJSON is the `waiting {until, task}` pair on an epic row.
 type epicWaitJSON struct {
 	Until time.Time `json:"until"`
@@ -340,7 +371,7 @@ func (e epicJSON) toEpicInfo(rules board.EpicRules) board.EpicInfo {
 	info := board.EpicInfo{
 		ID: e.ID, Title: e.Title, Goal: e.Goal,
 		Lane:   epicLaneOf(rules, e.Lane),
-		Labels: e.Labels, Repos: e.Repos, MemberRepos: e.MemberRepos, Meta: e.Meta,
+		Labels: e.Labels, Repos: e.Repos, SlotRepos: e.SlotRepos, Meta: metaTexts(e.Meta),
 		ClosedAt: fromPtr(e.Closed),
 		Updated:  fromPtr(e.Updated),
 		Done:     e.Progress.Finished, Total: e.Progress.Total,
@@ -377,26 +408,6 @@ func epicLaneOf(rules board.EpicRules, name string) board.EpicLane {
 		return *l
 	}
 	return board.EpicLane{Name: name}
-}
-
-// markStartIgnored marks the next lanes of [start].ignore_lanes, which
-// `furrow board --json` does not carry: a row that is actionable although its
-// start is ahead proves its lane is one. Only a next lane can hold such a row;
-// lanesFrom marks the terminal ones. A lane holding none stays unmarked, so
-// there a task blocked by a dep, or one moved in since the last read, still
-// reads as held back by its start.
-func markStartIgnored(lanes []board.Lane, rows []taskJSON) {
-	now := board.Now()
-	for _, r := range rows {
-		if !r.Actionable || r.Start == nil || !r.Start.After(now) {
-			continue
-		}
-		for i := range lanes {
-			if lanes[i].Name == r.Lane {
-				lanes[i].StartIgnored = true
-			}
-		}
-	}
 }
 
 // wipDefaults renders the WIP budget on the lanes that have one — Projects #5
@@ -452,7 +463,6 @@ func (p *Store) load() (*board.Board, map[string]string, error) {
 	}
 
 	lanes, rules := lanesFrom(cfg), epicRulesFrom(cfg)
-	markStartIgnored(lanes, rows)
 
 	tasks := make([]*board.Task, 0, len(rows))
 	for _, r := range rows {
@@ -596,17 +606,15 @@ func readBodyFiles(jobs []bodyJob, what string) error {
 // "▸ actionable" on the peek's meta line, the strip head and the graph node
 // (the card marker reads done first since #82, so it never showed it).
 func lanesFrom(cfg boardJSON) []board.Lane {
-	inNext, inTerminal := toSet(cfg.NextLanes), toSet(cfg.Terminal)
+	inNext, inTerminal, noStart := toSet(cfg.NextLanes), toSet(cfg.Terminal), toSet(cfg.StartIgnoreLanes)
 	lanes := make([]board.Lane, 0, len(cfg.Lanes))
 	for _, name := range cfg.Lanes {
 		lanes = append(lanes, board.Lane{
-			Name:     name,
-			Next:     inNext[name] && !inTerminal[name],
-			Done:     name == cfg.DoneLane,
-			Terminal: inTerminal[name],
-			// Not from [start].ignore_lanes, which the board JSON lacks: what
-			// keeps a task here out of `furrow next` is the lane, not its start.
-			StartIgnored: inTerminal[name] || name == cfg.DoneLane,
+			Name:         name,
+			Next:         inNext[name] && !inTerminal[name],
+			Done:         name == cfg.DoneLane,
+			Terminal:     inTerminal[name],
+			StartIgnored: noStart[name],
 			WIP:          wipDefaults[name],
 		})
 	}
@@ -926,7 +934,7 @@ func (p *Store) PersistDepRm(id, dep string) error {
 // argv fact below was measured against the release
 // .github/workflows/build.yml pins for the contract job — v4.0.0 originally,
 // re-measured as the pin moved, and on a build of furrow's `v12` branch
-// (6bf0604) for v12. Measure against the PIN, never
+// (6bf0604, then ed103b1d) for v12. Measure against the PIN, never
 // `which furrow`: the two overtake each other in BOTH directions (a verb once
 // landed in furrow two days after v4.0.0 shipped and sixteen before v5.0.0
 // carried it; and on the day v5.0.0 shipped the
@@ -1079,7 +1087,8 @@ func (p *Store) EpicDone(id string) (board.EpicMoveReport, error) {
 // The dep ref is user free text — furrow resolves an id, a unique prefix or a
 // unique title substring — so it rides as one `--add-dep=<ref>` token: in the
 // `=` form a ref beginning with a dash is the flag's value, never a flag of
-// its own.
+// its own. furrow splits that value on a comma, so a title holding one is read
+// as several refs.
 func (p *Store) EpicDepAdd(id, dep string) error {
 	_, err := p.c.run("epic-dep", "epic", "set", id, "--add-dep="+dep)
 	return err
@@ -1101,7 +1110,7 @@ func sortedMetaKeys(m map[string]string) []string {
 }
 
 // addRow is the one field Add needs back from `furrow add --json` (a single
-// add answers with ONE object; only --stdin bulk answers with an array).
+// add answers with ONE object; only `add --batch` answers with an array).
 // `epic add --json` answers the same way, so it decodes with this too.
 type addRow struct {
 	ID string `json:"id"`

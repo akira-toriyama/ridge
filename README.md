@@ -130,7 +130,8 @@ columns; this is narrowed to two):
 
 `Space` opens it. Resolved two-way dependency lists (`blocked by` / `blocks`
 resolved to id, title and lane), the checklist, the body; a start date, marked
-`(not yet)` while it keeps the task out of `furrow next`; a recurring task's
+`(not yet)` while it is ahead, in the lanes where a start counts (the board's
+`[start].ignore_lanes` names the others); a recurring task's
 rule and its series start (`⟳ repeats FREQ=… (since <day>)` — the two facts
 of `furrow show`'s `repeat:` line, the start as a day). `t` shows the
 transitive tree. `Enter` opens the **field edit

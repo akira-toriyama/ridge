@@ -79,7 +79,7 @@ func isOverdue(t *board.Task) bool {
 }
 
 // startLine is a task's start date in `furrow show`'s wording, "" when it has
-// none. `(not yet)` is there while the date keeps the task out of `furrow next`,
+// none. `(not yet)` is there while the date is ahead in a lane where it counts,
 // so it is what says why a ready task is not marked actionable.
 func (m *Model) startLine(t *board.Task) string {
 	if t.Start.IsZero() {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/akira-toriyama/ridge/internal/store/memstore"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -321,7 +322,15 @@ func TestE2EMouseDragAcrossColumns(t *testing.T) {
 	if src == nil || dstCol == nil || len(src.Cards) < 2 {
 		t.Fatal("expected populated backlog and ready columns")
 	}
-	grab := src.Cards[1]
+	// A card that waits on nothing: furrow refuses to put a blocked task in a
+	// next lane, and the fixture would let it through.
+	at := slices.IndexFunc(src.Cards, func(c cardBox) bool {
+		return len(probe.g.BlockedBy(src.Tasks[c.Idx].ID)) == 0
+	})
+	if at < 0 {
+		t.Fatal("no card in view is free to move into ready")
+	}
+	grab := src.Cards[at]
 	mover := src.Tasks[grab.Idx].ID
 	dstTop := dstCol.Cards[0]
 	before := ids(probe.cols["ready"])

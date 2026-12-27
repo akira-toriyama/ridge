@@ -699,18 +699,24 @@ func (m *Model) syncCmd() tea.Cmd {
 // published, the modified ones it left on this checkout (board.SyncReport
 // says what those are; the wording blames nobody, because a previous
 // session's own write and another operator's WIP look the same), and a
-// stash left behind. Three ids per list keeps the widest shape — seven and
-// seven, a stash — inside the 240-column floor (pinned by test); "" when
-// there is nothing to say.
+// stash left behind. A board with nowhere to push is only committed, and the
+// words say so. Three ids per list keeps the widest shape — seven and seven, a
+// stash — inside the 240-column floor (pinned by test); "" when there is
+// nothing to say.
 func syncNote(r board.SyncReport) string {
 	const shown = 3
 	var parts []string
+	landed, lands := "published", "publishes"
+	if r.LocalOnly {
+		landed, lands = "committed", "commits"
+		parts = append(parts, "local only")
+	}
 	if n := len(r.Committed); n > 0 {
-		parts = append(parts, fmt.Sprintf("published %d: %s", n, firstIDs(r.Committed, shown)))
+		parts = append(parts, fmt.Sprintf("%s %d: %s", landed, n, firstIDs(r.Committed, shown)))
 	}
 	if n := len(r.Pending); n > 0 {
-		parts = append(parts, fmt.Sprintf("NOT published %d: %s (modified here — furrow sync --include-body <id> publishes yours)",
-			n, firstIDs(r.Pending, shown)))
+		parts = append(parts, fmt.Sprintf("NOT %s %d: %s (modified here — furrow sync --include-body <id> %s yours)",
+			landed, n, firstIDs(r.Pending, shown), lands))
 	}
 	if r.Stash > 0 {
 		parts = append(parts, fmt.Sprintf("stash left behind: %d (furrow sync --json)", r.Stash))

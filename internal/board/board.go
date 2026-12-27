@@ -158,9 +158,8 @@ type Lane struct {
 	// Terminal is furrow's own `terminal` set (board --json): settled, not
 	// open. IsTerminal reads it.
 	Terminal bool
-	// StartIgnored says a start date still ahead is not what holds a task back
-	// here: a lane of [start].ignore_lanes, or a terminal one, which `furrow
-	// next` leaves out whatever the date says. Actionable reads it.
+	// StartIgnored says a start date still ahead holds nothing back here: the
+	// lane is in furrow's start_ignore_lanes (board --json). StartAhead reads it.
 	StartIgnored bool
 	WIP          int // 0 = unset. RENDERED, never enforced — GitHub Projects parity.
 }
@@ -250,7 +249,7 @@ func FixtureEpicLane(name string) EpicLane {
 //     never a name; a lane the board does not configure carries no role, which
 //     is furrow's own reading of it: open, in no role. ClosedAt is only WHEN
 //     the box entered a closed lane, never whether it is closed.
-//   - Derived — Repos, MemberRepos, Done, Total, Stuck, OpenDeps,
+//   - Derived — Repos, SlotRepos, Done, Total, Stuck, OpenDeps,
 //     WaitUntil/WaitTask. furrow computes these and ridge consumes them
 //     verbatim; recomputing any of them here would be the front-end logic this
 //     repo exists to not have.
@@ -267,11 +266,11 @@ func FixtureEpicLane(name string) EpicLane {
 //     it.
 //
 // The two repo sets answer different questions, and no write names either:
-// Repos is what the box is USING — its tasks that are not done, shelved or
-// dropped — and is what counts against MaxActivePerRepo (Board.ActiveClash).
-// MemberRepos is where it BELONGS — all its tasks — and is what every surface
+// Repos is where the box BELONGS — all its tasks — and is what every surface
 // that files or names a box by repo reads: a box whose tasks are all done
-// still belongs to its repo. A box with no task has neither.
+// still belongs to its repo. SlotRepos is what it is USING — its tasks that are
+// not done, shelved or dropped — and is what counts against MaxActivePerRepo
+// (Board.ActiveClash). A box with no task has neither.
 //
 // The read is `epic ls --all`, so the CLOSED population is on the board too.
 // Without it a dep on a finished box is indistinguishable from a dangling id,
@@ -293,10 +292,14 @@ type EpicInfo struct {
 	ClosedAt time.Time // when the box entered a closed lane; zero while it is open
 
 	Labels []string
-	Meta   map[string]string // free-form; furrow stores it and never interprets it
+	// Meta is the values of the keys the board defines in [meta], each as the
+	// text `furrow epic set --meta key=<text>` takes: a string as it is, any
+	// other JSON value on one line. What a key means and which type it takes are
+	// the board's and furrow's to say.
+	Meta map[string]string
 
-	Repos       []string // the repos it is using, sorted
-	MemberRepos []string // the repos it belongs to, sorted
+	Repos     []string // the repos it belongs to, sorted
+	SlotRepos []string // the repos it is using, sorted
 
 	// Updated is the box's clock as furrow serves it: edit --body and note
 	// stamp it.
@@ -334,8 +337,8 @@ func (e *EpicInfo) MetaKeys() []string {
 
 // ActiveClash is why furrow would refuse to move id into the active lane: the
 // first repo the box uses that is already at the limit, and the active boxes
-// using it. "" when nothing stands in the way. It reads the served Repos, Lane
-// and limit; the rule stays furrow's to enforce, and the point is only to show
+// using it. "" when nothing stands in the way. It reads the served SlotRepos,
+// Lane and limit; the rule stays furrow's to enforce, and the point is only to show
 // the incumbents BEFORE the user tries, instead of letting furrow's refusal be
 // the first news of them.
 func (b *Board) ActiveClash(id string) (repo string, holders []string) {
@@ -344,10 +347,10 @@ func (b *Board) ActiveClash(id string) (repo string, holders []string) {
 	if me == nil || me.Lane.Active || limit == 0 {
 		return "", nil
 	}
-	for _, r := range me.Repos {
+	for _, r := range me.SlotRepos {
 		holders = nil
 		for i := range b.epics {
-			if e := &b.epics[i]; e.Lane.Active && slices.Contains(e.Repos, r) {
+			if e := &b.epics[i]; e.Lane.Active && slices.Contains(e.SlotRepos, r) {
 				holders = append(holders, e.ID)
 			}
 		}

@@ -679,7 +679,7 @@ func fixtureTasks() []*board.Task {
 // `epic-dep-missing` is in furrow's lint vocabulary at severity ERROR. Same
 // deal graph.go strikes staying cycle-safe over a board that has no cycles.
 //
-// Repos and MemberRepos arrive derived too, from the members' own repos, and
+// Repos and Repos arrive derived too, from the members' own repos, and
 // fixture_test pins them the same way: a box with no member has neither.
 //
 // The lanes are load-bearing for the epic overlay, not decoration:
@@ -704,17 +704,17 @@ func fixtureTasks() []*board.Task {
 func fixtureEpics() []board.EpicInfo {
 	return []board.EpicInfo{
 		{
-			ID:          "e-fw2m",
-			Title:       "九州キャンプ旅 2026 — 行程・予約・装備（阿蘇→高千穂 3泊）",
-			Lane:        board.FixtureEpicLane("active"),
-			Repos:       []string{"tomo/kyushu-trip"},
-			MemberRepos: []string{"tomo/kyushu-trip"},
-			Goal:        "阿蘇→高千穂 3泊の行程が確定し、予約と装備が揃っている",
-			Meta:        map[string]string{"origin": "2026-06 家族会議"},
-			Done:        6,
-			Total:       18,
-			Deps:        []string{"e-p3dx"},
-			OpenDeps:    []string{"e-p3dx"},
+			ID:        "e-fw2m",
+			Title:     "九州キャンプ旅 2026 — 行程・予約・装備（阿蘇→高千穂 3泊）",
+			Lane:      board.FixtureEpicLane("active"),
+			SlotRepos: []string{"tomo/kyushu-trip"},
+			Repos:     []string{"tomo/kyushu-trip"},
+			Goal:      "阿蘇→高千穂 3泊の行程が確定し、予約と装備が揃っている",
+			Meta:      map[string]string{"origin": "2026-06 家族会議"},
+			Done:      6,
+			Total:     18,
+			Deps:      []string{"e-p3dx"},
+			OpenDeps:  []string{"e-p3dx"},
 			// The one box with a RECORD — the goal context and the line furrow
 			// appends for a move (`epic move --note`) — so the overlay's
 			// body stage has a fixture site (the other boxes read `—`).
@@ -724,42 +724,42 @@ func fixtureEpics() []board.EpicInfo {
 				"2026-08-09 追記: 予約 3 件確定。装備は積載図（[[t-9sa6]]）待ち。次の一手は車載レイアウト案の 2 案目から。",
 		},
 		{
-			ID:          "e-p3dx",
-			Title:       "常備菜ライン 2026 夏→秋 — 平日を回しつつキャンプへ供給する",
-			Lane:        board.FixtureEpicLane("standing"),
-			Repos:       []string{"tomo/joubisai"},
-			MemberRepos: []string{"tomo/joubisai"},
-			Goal:        "平日の作り置きが週2回で回り、キャンプ前の仕込みに転用できている",
-			Labels:      []string{"bento"},
-			Done:        1,
-			Total:       5,
+			ID:        "e-p3dx",
+			Title:     "常備菜ライン 2026 夏→秋 — 平日を回しつつキャンプへ供給する",
+			Lane:      board.FixtureEpicLane("standing"),
+			SlotRepos: []string{"tomo/joubisai"},
+			Repos:     []string{"tomo/joubisai"},
+			Goal:      "平日の作り置きが週2回で回り、キャンプ前の仕込みに転用できている",
+			Labels:    []string{"bento"},
+			Done:      1,
+			Total:     5,
 		},
 		{
-			ID:          "e-9wtv",
-			Title:       "夏休み自由研究 — 火起こしと星の観察記録",
-			Lane:        board.FixtureEpicLane("active"),
-			Repos:       []string{"tomo/kyushu-trip"},
-			MemberRepos: []string{"tomo/kyushu-trip"},
-			Done:        0,
-			Total:       2,
-			Stuck:       true,
+			ID:        "e-9wtv",
+			Title:     "夏休み自由研究 — 火起こしと星の観察記録",
+			Lane:      board.FixtureEpicLane("active"),
+			SlotRepos: []string{"tomo/kyushu-trip"},
+			Repos:     []string{"tomo/kyushu-trip"},
+			Done:      0,
+			Total:     2,
+			Stuck:     true,
 		},
 		{
 			// The overlay's one fully-populated box: every editable row has a
 			// value AND its repo is at the limit of active boxes, so one frame
 			// each proves the row layout and the active lane's precondition.
-			ID:          "e-c4mt",
-			Title:       "冬キャンプ 2026-27 — 薪ストーブ泊まで",
-			Lane:        board.FixtureEpicLane("shortlist"),
-			Repos:       []string{"tomo/kyushu-trip"},
-			MemberRepos: []string{"tomo/kyushu-trip"},
-			Goal:        "薪ストーブで一泊できる装備と練習が揃っている",
-			Labels:      []string{"gear"},
-			Meta:        map[string]string{"origin": "夏の反省", "season": "2026-27"},
-			Done:        0,
-			Total:       1,
-			Deps:        []string{"e-fw2m", "e-2b7h", "e-x0k9"},
-			OpenDeps:    []string{"e-fw2m"},
+			ID:        "e-c4mt",
+			Title:     "冬キャンプ 2026-27 — 薪ストーブ泊まで",
+			Lane:      board.FixtureEpicLane("shortlist"),
+			SlotRepos: []string{"tomo/kyushu-trip"},
+			Repos:     []string{"tomo/kyushu-trip"},
+			Goal:      "薪ストーブで一泊できる装備と練習が揃っている",
+			Labels:    []string{"gear"},
+			Meta:      map[string]string{"origin": "夏の反省", "season": "2026-27"},
+			Done:      0,
+			Total:     1,
+			Deps:      []string{"e-fw2m", "e-2b7h", "e-x0k9"},
+			OpenDeps:  []string{"e-fw2m"},
 		},
 		{
 			// The WAITING box (furrow #321): no member open and its parked
@@ -768,15 +768,15 @@ func fixtureEpics() []board.EpicInfo {
 			// hand-written like Done/Total/Stuck, and fixture_test pins them
 			// to the member. Exclusive with stuck by furrow's rule, so this is
 			// the ⧗ marker's only fixture site as e-9wtv is the STUCK one's.
-			ID:          "e-m8kd",
-			Title:       "冬の味噌仕込み 2026 — 熟成待ち（天地返しまで触らない）",
-			Lane:        board.FixtureEpicLane("someday"),
-			MemberRepos: []string{"tomo/joubisai"},
-			Goal:        "秋に樽を開けて味見できている",
-			Done:        1,
-			Total:       2,
-			WaitUntil:   ts("2027-03-31T14:59:59Z"),
-			WaitTask:    "t-w7ne",
+			ID:        "e-m8kd",
+			Title:     "冬の味噌仕込み 2026 — 熟成待ち（天地返しまで触らない）",
+			Lane:      board.FixtureEpicLane("someday"),
+			Repos:     []string{"tomo/joubisai"},
+			Goal:      "秋に樽を開けて味見できている",
+			Done:      1,
+			Total:     2,
+			WaitUntil: ts("2027-03-31T14:59:59Z"),
+			WaitTask:  "t-w7ne",
 		},
 		{
 			// The board's DOMINANT row shape, which every other box here is

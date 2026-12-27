@@ -212,8 +212,8 @@ func cloneEpics(src []board.EpicInfo) []board.EpicInfo {
 	out := make([]board.EpicInfo, len(src))
 	for i, e := range src {
 		e.Labels = append([]string(nil), e.Labels...)
+		e.SlotRepos = append([]string(nil), e.SlotRepos...)
 		e.Repos = append([]string(nil), e.Repos...)
-		e.MemberRepos = append([]string(nil), e.MemberRepos...)
 		e.Deps = append([]string(nil), e.Deps...)
 		e.OpenDeps = append([]string(nil), e.OpenDeps...)
 		if e.Meta != nil {
@@ -381,7 +381,7 @@ var terminalLanes = map[string]bool{"done": true, "icebox": true, "waiting": tru
 // Revisit stands in for `furrow revisit -q` over the fixture (board.Provider):
 // the tasks outside a TERMINAL lane carrying at least one signal, reasons in
 // furrow's order and wording (core/revisit.go RevisitReasons, app/revisit.go
-// eligibility, v5.0.0), and q is the same fixture evaluator Query uses,
+// eligibility, v12), and q is the same fixture evaluator Query uses,
 // refused the same way.
 func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 	b := p.snapshot()
@@ -410,16 +410,30 @@ func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 			days := int(now.Sub(t.Updated).Hours() / 24)
 			rs = append(rs, board.RevisitReason{Code: "stale", Detail: fmt.Sprintf("no update in %dd (threshold %dd)", days, staleDays)})
 		}
-		for _, dep := range t.Deps {
-			if g.IsDone(dep) {
-				rs = append(rs, board.RevisitReason{Code: "dep-done", Detail: fmt.Sprintf("dep %s is done", dep)})
-			}
+		if detail := depDoneDetail(t.Deps, g.IsDone); detail != "" {
+			rs = append(rs, board.RevisitReason{Code: "dep-done", Detail: detail})
 		}
 		if len(rs) > 0 {
 			out = append(out, board.Revisit{ID: t.ID, Reasons: rs})
 		}
 	}
 	return out, nil
+}
+
+// depDoneDetail is the one dep-done of a task whose deps are all done, naming
+// the first three; "" for a task with no dep or one still to come.
+func depDoneDetail(deps []string, isDone func(string) bool) string {
+	const named = 3
+	switch n := len(deps); {
+	case n == 0 || slices.ContainsFunc(deps, func(d string) bool { return !isDone(d) }):
+		return ""
+	case n == 1:
+		return fmt.Sprintf("dep %s is done", deps[0])
+	case n <= named:
+		return fmt.Sprintf("all %d deps are done (%s)", n, strings.Join(deps, ", "))
+	default:
+		return fmt.Sprintf("all %d deps are done (%s, +%d more)", n, strings.Join(deps[:named], ", "), n-named)
+	}
 }
 
 // PersistCheckAdd validates the id and records nothing (board.Provider).

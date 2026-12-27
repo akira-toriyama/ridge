@@ -18,11 +18,18 @@ func TestRevisitMirrorsFurrowsSignals(t *testing.T) {
 			by[r.ID] = append(by[r.ID], x.Code+"|"+x.Detail)
 		}
 	}
-	// t-jv3j: estimates set, months old, one done dep (t-t38k) — so exactly
+	// t-f6c3: estimates set, months old, its one dep (t-t38k) done — so exactly
 	// stale then dep-done, furrow's order (kebab-case codes since v11).
-	got := by["t-jv3j"]
+	got := by["t-f6c3"]
 	if len(got) != 2 || !strings.HasPrefix(got[0], "stale|no update in ") || got[1] != "dep-done|dep t-t38k is done" {
-		t.Errorf("t-jv3j reasons = %v, want [stale, dep-done t-t38k] in furrow's order", got)
+		t.Errorf("t-f6c3 reasons = %v, want [stale, dep-done t-t38k] in furrow's order", got)
+	}
+	// Two deps, both done, are one signal; one done of two is none.
+	if rs := by["t-r7wr"]; len(rs) != 2 || rs[1] != "dep-done|all 2 deps are done (t-t38k, t-wf4p)" {
+		t.Errorf("t-r7wr reasons = %v, want one dep-done naming both deps", rs)
+	}
+	if rs := by["t-jv3j"]; len(rs) != 1 || !strings.HasPrefix(rs[0], "stale|") {
+		t.Errorf("t-jv3j still waits on t-ehk7; reasons = %v, want stale alone", rs)
 	}
 	if !strings.Contains(got[0], "(threshold 30d)") {
 		t.Errorf("the stale detail must name the window, got %q", got[0])
@@ -65,6 +72,23 @@ func TestRevisitMirrorsFurrowsSignals(t *testing.T) {
 	}
 	if !found {
 		t.Error("t-dg7k moved to backlog must surface as a draft")
+	}
+}
+
+// The wording past three deps, which no fixture task has.
+func TestDepDoneNamesThreeDepsAndCountsTheRest(t *testing.T) {
+	done := func(string) bool { return true }
+	for _, tc := range []struct {
+		deps []string
+		want string
+	}{
+		{nil, ""},
+		{[]string{"a", "b", "c"}, "all 3 deps are done (a, b, c)"},
+		{[]string{"a", "b", "c", "d", "e"}, "all 5 deps are done (a, b, c, +2 more)"},
+	} {
+		if got := depDoneDetail(tc.deps, done); got != tc.want {
+			t.Errorf("%v: %q, want %q", tc.deps, got, tc.want)
+		}
 	}
 }
 

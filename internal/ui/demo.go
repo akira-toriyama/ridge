@@ -426,11 +426,11 @@ func (m *Model) demoState(kind string) error {
 	case "revisit":
 		// The revisit lens with the peek on a flagged task: the ↻ chip in
 		// the filter row, the board narrowed to what furrow revisit flags,
-		// and the peek's reason line. demoMixedDepsTask's row carries the
-		// dep-done signal (a done dep) on top of the fixture-wide staleness.
+		// and the peek's reason line. demoFreedTask's row carries the
+		// dep-done signal on top of the fixture-wide staleness.
 		// setRevisit(true), not a toggle: -revisit may already have turned
 		// the lens on, and a toggle would cancel it.
-		subj, err := m.demoMixedDepsTask("revisit")
+		subj, err := m.demoFreedTask("revisit")
 		if err != nil {
 			return err
 		}
@@ -914,8 +914,8 @@ func (m *Model) demoState(kind string) error {
 		// The row's group is its first repo, or the no-repo group packBoxes
 		// files a repo-less box under.
 		repo := boxNoRepo
-		if len(closed.MemberRepos) > 0 {
-			repo = closed.MemberRepos[0]
+		if len(closed.Repos) > 0 {
+			repo = closed.Repos[0]
 		}
 		key := boxKey(repo, closed.ID)
 		if l.Row(key) == nil {
@@ -937,8 +937,8 @@ func (m *Model) demoState(kind string) error {
 		l := m.buildBoxes()
 		m.boxes.lay = l
 		repo := boxNoRepo
-		if len(box.MemberRepos) > 0 {
-			repo = box.MemberRepos[0]
+		if len(box.Repos) > 0 {
+			repo = box.Repos[0]
 		}
 		key := boxKey(repo, box.ID)
 		if l.Row(key) == nil {
@@ -1464,9 +1464,17 @@ func (m *Model) demoRefsTask(demo string) (*board.Task, error) {
 	})
 }
 
+// demoFreedTask is a task in no terminal lane whose deps are all done: the
+// dep-done signal, which one dep still open withholds.
+func (m *Model) demoFreedTask(demo string) (*board.Task, error) {
+	return m.demoTask(demo, "is open, has a dep, and waits on none", func(t *board.Task) bool {
+		return !m.b.IsTerminal(t.Status) && len(t.Deps) > 0 && len(m.g.BlockedBy(t.ID)) == 0
+	})
+}
+
 // demoMixedDepsTask is an open task waiting on one open task and one done
-// one: both dep glyphs in a single frame, the dep-done revisit signal, and
-// an open blocker for the map to seed on.
+// one: both dep glyphs in a single frame, and an open blocker for the map to
+// seed on.
 func (m *Model) demoMixedDepsTask(demo string) (*board.Task, error) {
 	return m.demoTask(demo, "is open and waits on both an open task and a done one", func(t *board.Task) bool {
 		if m.g.IsDone(t.ID) {

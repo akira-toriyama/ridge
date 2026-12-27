@@ -1081,16 +1081,16 @@ func epicLaneRole(l board.EpicLane) string {
 // what it is using when that is less. The second is what counts against the
 // limit of active boxes.
 func epicReposLine(box *board.EpicInfo) string {
-	if len(box.MemberRepos) == 0 {
+	if len(box.Repos) == 0 {
 		return "no repo — its tasks give it one"
 	}
-	line := "repos " + strings.Join(box.MemberRepos, ",")
+	line := "repos " + strings.Join(box.Repos, ",")
 	switch {
-	case slices.Equal(box.Repos, box.MemberRepos):
-	case len(box.Repos) == 0:
+	case slices.Equal(box.SlotRepos, box.Repos):
+	case len(box.SlotRepos) == 0:
 		line += " (no open work in any)"
 	default:
-		line += " (open work in " + strings.Join(box.Repos, ",") + ")"
+		line += " (open work in " + strings.Join(box.SlotRepos, ",") + ")"
 	}
 	return line
 }

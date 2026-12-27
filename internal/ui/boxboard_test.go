@@ -43,7 +43,7 @@ func TestBoxGroupLinesAreExactlyOneColumnWide(t *testing.T) {
 func TestATwoRepoBoxIsListedUnderBothAndAddressableInEach(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-two", Title: "二つの repo にまたがる箱",
-			MemberRepos: []string{"a/one", "b/two"}, Total: 2, Done: 1},
+			Repos: []string{"a/one", "b/two"}, Total: 2, Done: 1},
 	)
 	l := packBoxes(b.EpicsAll(), false, 240)
 	if len(l.Groups) != 2 || len(l.Rows) != 2 {
@@ -72,13 +72,12 @@ func TestATwoRepoBoxIsListedUnderBothAndAddressableInEach(t *testing.T) {
 	}
 }
 
-// The repo-less box has somewhere to go, last. furrow refuses to ACTIVATE one
-// but will hold one, so an "every box" overview that dropped it would be
-// lying by omission.
+// The repo-less box has somewhere to go, last: an "every box" overview that
+// dropped it would be lying by omission.
 func TestARepoLessBoxLandsInItsOwnGroupLast(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-bare", Title: "repo の無い箱"},
-		board.EpicInfo{ID: "e-repo", Title: "repo のある箱", MemberRepos: []string{"z/z"}},
+		board.EpicInfo{ID: "e-repo", Title: "repo のある箱", Repos: []string{"z/z"}},
 	)
 	l := packBoxes(b.EpicsAll(), false, 240)
 	if n := len(l.Groups); n != 2 || l.Groups[n-1].Repo != boxNoRepo {
@@ -88,7 +87,7 @@ func TestARepoLessBoxLandsInItsOwnGroupLast(t *testing.T) {
 	// must not merge into it.
 	l2 := packBoxes([]board.EpicInfo{
 		{ID: "e-bare", Title: "repo 無し"},
-		{ID: "e-odd", Title: "紛らわしい repo", MemberRepos: []string{boxNoRepoLabel}},
+		{ID: "e-odd", Title: "紛らわしい repo", Repos: []string{boxNoRepoLabel}},
 	}, false, 240)
 	if len(l2.Groups) != 2 {
 		t.Errorf("groups = %v, want the sentinel and the look-alike repo kept apart", groupRepos(l2))
@@ -253,8 +252,8 @@ func TestBoxOverviewDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 // have, and it would disagree with the rows the same frame drew.
 func TestGroupTotalsAreTheServedNumbersSummed(t *testing.T) {
 	b := board.NewBoard(nil,
-		board.EpicInfo{ID: "e-a", Title: "一", MemberRepos: []string{"r/r"}, Done: 2, Total: 5},
-		board.EpicInfo{ID: "e-b", Title: "二", MemberRepos: []string{"r/r"}, Done: 1, Total: 3,
+		board.EpicInfo{ID: "e-a", Title: "一", Repos: []string{"r/r"}, Done: 2, Total: 5},
+		board.EpicInfo{ID: "e-b", Title: "二", Repos: []string{"r/r"}, Done: 1, Total: 3,
 			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
 	)
 	l := packBoxes(b.EpicsAll(), true, 240)
@@ -288,8 +287,8 @@ func TestThePackAtTheRealBoardsScale(t *testing.T) {
 		es = append(es, board.EpicInfo{
 			ID: "e-" + string(rune('a'+i%26)) + string(rune('a'+i/26)),
 			// Median title on the real board is 11 display cells, p90 67.
-			Title:       "テストの箱のタイトル",
-			MemberRepos: []string{"akira-toriyama/repo" + string(rune('a'+i%31))},
+			Title: "テストの箱のタイトル",
+			Repos: []string{"akira-toriyama/repo" + string(rune('a'+i%31))},
 		})
 	}
 	for _, tc := range []struct{ w, cols, colW int }{
@@ -472,7 +471,7 @@ func TestLeavingTheOverlayRestoresTheOverviewNote(t *testing.T) {
 // reads high.
 func TestHeaderCountsABoxOnceHoweverManyReposItNames(t *testing.T) {
 	b := board.NewBoard(nil,
-		board.EpicInfo{ID: "e-both", Title: "二重", MemberRepos: []string{"a/a", "b/b"},
+		board.EpicInfo{ID: "e-both", Title: "二重", Repos: []string{"a/a", "b/b"},
 			Lane: board.FixtureEpicLane("active"), Done: 1, Total: 2},
 	)
 	m := New(memstore.NewWith(b), Options{})
@@ -538,7 +537,7 @@ func TestEveryAdvertisedOverviewKeyActsOnSomething(t *testing.T) {
 func TestTheStripCarriesTheBoxsWholeRecord(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-full", Title: "全部入りの箱",
-			Goal: "終わりの条件をここに書く", MemberRepos: []string{"a/a"}, Labels: []string{"gear"},
+			Goal: "終わりの条件をここに書く", Repos: []string{"a/a"}, Labels: []string{"gear"},
 			Meta: map[string]string{"origin": "会議"}, Done: 1, Total: 3, Stuck: true,
 			Deps: []string{"e-open", "e-shut", "e-gone"}, OpenDeps: []string{"e-open"}},
 		board.EpicInfo{ID: "e-open", Title: "開いている依存", Done: 1, Total: 2},
@@ -579,14 +578,14 @@ func TestTheStripCarriesTheBoxsWholeRecord(t *testing.T) {
 // so the assertion has to read the escape codes.
 func TestTheEpicDepTagIsColouredByEpicResolutionNotTheTaskGraph(t *testing.T) {
 	b := board.NewBoard(nil,
-		board.EpicInfo{ID: "e-live", Title: "開いた依存を持つ", MemberRepos: []string{"a/a"},
+		board.EpicInfo{ID: "e-live", Title: "開いた依存を持つ", Repos: []string{"a/a"},
 			Deps: []string{"e-open"}, OpenDeps: []string{"e-open"}},
-		board.EpicInfo{ID: "e-settled", Title: "閉じた依存だけ", MemberRepos: []string{"a/a"},
+		board.EpicInfo{ID: "e-settled", Title: "閉じた依存だけ", Repos: []string{"a/a"},
 			Deps: []string{"e-shut"}},
-		board.EpicInfo{ID: "e-broken", Title: "解決できない依存", MemberRepos: []string{"a/a"},
+		board.EpicInfo{ID: "e-broken", Title: "解決できない依存", Repos: []string{"a/a"},
 			Deps: []string{"e-gone"}},
-		board.EpicInfo{ID: "e-open", Title: "開いている", MemberRepos: []string{"b/b"}},
-		board.EpicInfo{ID: "e-shut", Title: "閉じている", MemberRepos: []string{"b/b"},
+		board.EpicInfo{ID: "e-open", Title: "開いている", Repos: []string{"b/b"}},
+		board.EpicInfo{ID: "e-shut", Title: "閉じている", Repos: []string{"b/b"},
 			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
 	)
 	m := New(memstore.NewWith(b), Options{})

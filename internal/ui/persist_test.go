@@ -435,6 +435,10 @@ func TestSyncNoteNamesWhatWasPublishedAndWhatWasNot(t *testing.T) {
 		{"pending and a stash", board.SyncReport{Pending: []string{"t-h"}, Stash: 1},
 			"NOT published 1: t-h (modified here — furrow sync --include-body <id> publishes yours) · stash left behind: 1 (furrow sync --json)"},
 		{"stash alone", board.SyncReport{Stash: 2}, "stash left behind: 2 (furrow sync --json)"},
+		{"a board with nowhere to push", board.SyncReport{Complete: true, LocalOnly: true, Committed: []string{"t-a"}},
+			"local only · committed 1: t-a"},
+		{"nowhere to push, one left", board.SyncReport{LocalOnly: true, Pending: []string{"t-h"}},
+			"local only · NOT committed 1: t-h (modified here — furrow sync --include-body <id> commits yours)"},
 		{"incomplete for a reason furrow did not name", board.SyncReport{}, "incomplete — furrow sync --json says what is left"},
 	}
 	for _, tc := range cases {
@@ -442,11 +446,13 @@ func TestSyncNoteNamesWhatWasPublishedAndWhatWasNot(t *testing.T) {
 			t.Errorf("%s:\n got %q\nwant %q", tc.name, got, tc.want)
 		}
 	}
-	widest := "synced · 9999ms · " + syncNote(board.SyncReport{Committed: seven("t-abcd"), Pending: seven("t-wxyz"), Stash: 3})
-	if w := ansi.StringWidth(widest); w > 240 {
-		t.Errorf("the widest note is %d cells, over the 240-column floor:\n%s", w, widest)
+	for _, local := range []bool{false, true} {
+		widest := "synced · 9999ms · " + syncNote(board.SyncReport{LocalOnly: local, Committed: seven("t-abcd"), Pending: seven("t-wxyz"), Stash: 3})
+		if w := ansi.StringWidth(widest); w > 240 {
+			t.Errorf("the widest note is %d cells, over the 240-column floor:\n%s", w, widest)
+		}
+		t.Logf("widest note with the label, local %t: %d cells", local, ansi.StringWidth(widest))
 	}
-	t.Logf("widest note with the label: %d cells", ansi.StringWidth(widest))
 }
 
 // The report rides the sync's reload message onto the status line, after the

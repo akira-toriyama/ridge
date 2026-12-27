@@ -54,7 +54,7 @@ func TestEpicSetAppliesTheStoredFieldsOnly(t *testing.T) {
 
 	// The derived half is furrow's, and an `epic set` does not change it.
 	if got.Done != before.Done || got.Total != before.Total || got.Stuck != before.Stuck ||
-		!slices.Equal(got.Repos, before.Repos) || !slices.Equal(got.MemberRepos, before.MemberRepos) {
+		!slices.Equal(got.SlotRepos, before.SlotRepos) || !slices.Equal(got.Repos, before.Repos) {
 		t.Errorf("a set touched the derived values: %d/%d stuck=%v, want %d/%d stuck=%v",
 			got.Done, got.Total, got.Stuck, before.Done, before.Total, before.Stuck)
 	}

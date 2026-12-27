@@ -24,7 +24,7 @@ func allDepStatesBoard(t *testing.T, w int) *Model {
 		board.EpicInfo{
 			ID: "e-wait", Title: "待つ箱", Done: 2, Total: 9,
 			Lane: board.FixtureEpicLane("active"), Stuck: true,
-			MemberRepos: []string{"tomo/a", "tomo/b"}, Labels: []string{"refactor", "bug"},
+			Repos: []string{"tomo/a", "tomo/b"}, Labels: []string{"refactor", "bug"},
 			Meta:     map[string]string{"k2": "v", "k1": "v"},
 			Deps:     []string{"e-open", "e-stuck", "e-ghost", "e-closed", "e-miss", "e-sat"},
 			OpenDeps: []string{"e-open", "e-stuck", "e-ghost"},
@@ -278,7 +278,7 @@ func waitingBoard(t *testing.T) *Model {
 	until := time.Date(2027, 3, 30, 15, 0, 0, 0, time.UTC)
 	b := board.NewBoard(
 		[]*board.Task{{ID: "t-cold", Title: "寝かせる一枚", Status: "icebox", Priority: 10, Epic: "e-wait", Due: until}},
-		board.EpicInfo{ID: "e-wait", Title: "熟成を待つ箱", Total: 1, MemberRepos: []string{"tomo/a"},
+		board.EpicInfo{ID: "e-wait", Title: "熟成を待つ箱", Total: 1, Repos: []string{"tomo/a"},
 			WaitUntil: until, WaitTask: "t-cold"},
 	)
 	m := New(memstore.NewWith(b), Options{})

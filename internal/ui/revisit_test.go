@@ -52,10 +52,10 @@ func TestRevisitLensNarrowsToFurrowsFlaggedSet(t *testing.T) {
 		t.Errorf("the filter row must carry the lens chip while it is on:\n%s", frame)
 	}
 
-	// The peek names the reasons: t-jv3j's dep t-t38k is done, and the
+	// The peek names the reasons: t-f6c3's one dep t-t38k is done, and the
 	// fixture is months old, so both signals must read verbatim.
-	if !m.selectID("t-jv3j", false) {
-		t.Fatal("t-jv3j must survive the lens")
+	if !m.selectID("t-f6c3", false) {
+		t.Fatal("t-f6c3 must survive the lens")
 	}
 	m.peekOpen = true
 	out := ansiStrip(m.peekContent(70))

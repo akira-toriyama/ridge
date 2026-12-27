@@ -625,8 +625,8 @@ func TestSlicePanelStylesTheLifecycleAndTheClosedRow(t *testing.T) {
 	m2 := boardModel(t, 240, 50)
 	m2.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), []board.EpicInfo{
 		{ID: "e-first", Title: "先頭の箱"},
-		{ID: "e-open", Title: "parking-lot", MemberRepos: []string{"tomo/joubisai"}},
-		{ID: "e-gone", Title: "parking-lot", MemberRepos: []string{"tomo/kyushu-trip"}, Lane: board.FixtureEpicLane("dropped"), ClosedAt: shut},
+		{ID: "e-open", Title: "parking-lot", Repos: []string{"tomo/joubisai"}},
+		{ID: "e-gone", Title: "parking-lot", Repos: []string{"tomo/kyushu-trip"}, Lane: board.FixtureEpicLane("dropped"), ClosedAt: shut},
 	}, true, "")
 	m2.recompute()
 	m2.relayout()
@@ -972,20 +972,20 @@ func TestSliceWrappedRowIsDrawnAsOneRow(t *testing.T) {
 func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	long := "ridge: TUI v2 — furrow parity・俯瞰・時間軸・保存ビュー"
 	boxes := []board.EpicInfo{
-		{ID: "e-a", Title: "parking-lot", MemberRepos: []string{"tomo/joubisai"}, Done: 1, Total: 4},
-		{ID: "e-b", Title: "parking-lot", MemberRepos: []string{"tomo/kyushu-trip"}, Done: 1, Total: 4},
+		{ID: "e-a", Title: "parking-lot", Repos: []string{"tomo/joubisai"}, Done: 1, Total: 4},
+		{ID: "e-b", Title: "parking-lot", Repos: []string{"tomo/kyushu-trip"}, Done: 1, Total: 4},
 		// The title already opens with the repo: saying it twice is noise.
-		{ID: "e-c", Title: "ridge: TUI v2", MemberRepos: []string{"akira-toriyama/ridge"}, Done: 2, Total: 3},
+		{ID: "e-c", Title: "ridge: TUI v2", Repos: []string{"akira-toriyama/ridge"}, Done: 2, Total: 3},
 		// No room: the title fills the line, so the repo yields, not the title.
-		{ID: "e-d", Title: long, MemberRepos: []string{"tomo/joubisai"}, Done: 2, Total: 3},
+		{ID: "e-d", Title: long, Repos: []string{"tomo/joubisai"}, Done: 2, Total: 3},
 		// Several repos: name one and count the rest, as a card does.
-		{ID: "e-e", Title: "mandate", MemberRepos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
+		{ID: "e-e", Title: "mandate", Repos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
 		// Several repos AND a title that opens with the first: only the count
 		// of the others is left worth showing.
-		{ID: "e-f", Title: "joubisai", MemberRepos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
+		{ID: "e-f", Title: "joubisai", Repos: []string{"tomo/joubisai", "tomo/kyushu-trip"}, Done: 0, Total: 1},
 		// Wraps, but its continuation has cells to spare — the row the
 		// wrapped-row rule is actually about.
-		{ID: "e-w", Title: "夏休み自由研究 — 火起こしと星の観察", MemberRepos: []string{"tomo/kyushu-trip"}, Done: 0, Total: 2},
+		{ID: "e-w", Title: "夏休み自由研究 — 火起こしと星の観察", Repos: []string{"tomo/kyushu-trip"}, Done: 0, Total: 2},
 	}
 	m := boardModel(t, 240, 50)
 	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), boxes, true, "")
@@ -1023,7 +1023,7 @@ func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	// 14 cells — deriving it from sliceRepoMin would move the case with the
 	// constant and pin nothing.
 	tight := []board.EpicInfo{{ID: "e-g", Title: strings.Repeat("x", 14),
-		MemberRepos: []string{"tomo/joubisai"}, Done: 1, Total: 4}}
+		Repos: []string{"tomo/joubisai"}, Done: 1, Total: 4}}
 	m2 := boardModel(t, 240, 50)
 	m2.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), tight, true, "")
 	m2.recompute()
@@ -1036,7 +1036,7 @@ func TestSliceEpicRowCarriesTheRepoWhereTheTitleDoesNot(t *testing.T) {
 	// The repo never costs the title a cell: e-d's title is what it would be
 	// with no repo at all.
 	noRepo := boxes[3]
-	noRepo.MemberRepos = nil
+	noRepo.Repos = nil
 	m.b = board.NewStoreBoard([]board.Lane{{Name: "backlog"}}, nil, board.NewBoard(nil).EpicRules(), []board.EpicInfo{noRepo}, true, "")
 	m.recompute()
 	if got := m.sliceRows()[0]; got.title != rows[3].title || got.tail != rows[3].tail {

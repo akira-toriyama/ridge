@@ -130,12 +130,12 @@ func (l *boxLayout) First() string {
 func packBoxes(boxes []board.EpicInfo, all bool, avail int) *boxLayout {
 	byRepo := map[string][]board.EpicInfo{}
 	for _, e := range boxes {
-		if len(e.MemberRepos) == 0 {
+		if len(e.Repos) == 0 {
 			byRepo[boxNoRepo] = append(byRepo[boxNoRepo], e)
 			continue
 		}
-		seen := make(map[string]bool, len(e.MemberRepos))
-		for _, r := range e.MemberRepos {
+		seen := make(map[string]bool, len(e.Repos))
+		for _, r := range e.Repos {
 			// Deduped: two identical repos would place the box twice under ONE
 			// key, leaving the second placement unreachable and both rows
 			// drawing the selection gutter.

@@ -325,7 +325,8 @@ type EpicPrevious struct {
 // body, no stash entry — which on the exit-0 path a provider reports means
 // the board is fully published (a failed push exits non-zero, whatever
 // complete then says, and reaches the caller as an error, never as a
-// report). Committed
+// report), unless LocalOnly: a standalone board whose branch tracks no upstream
+// is committed on this machine and pushed nowhere. Committed
 // and Pending name bodies by task id: the ones this sync committed, and the
 // modified ones left uncommitted, which reach no other machine until a sync
 // names them (`furrow sync --include-body <id>`; why a body ridge wrote needs naming is
@@ -333,6 +334,7 @@ type EpicPrevious struct {
 // `git stash` instead of the working tree.
 type SyncReport struct {
 	Complete  bool
+	LocalOnly bool
 	Committed []string
 	Pending   []string
 	Stash     int
@@ -371,7 +373,7 @@ type EpicOpenMember struct {
 // detail fields the modal's inline tokens carry (t-69v9), furrow add's
 // --value/--effort/--due/--dep/--check/--ref. The zero value of every detail
 // field means "omitted": an add has no clearing form, so 0/"" never reaches
-// the flag. Bulk creation (--stdin) is deliberately NOT here — pasting many
+// the flag. Bulk creation (`add --batch`) is deliberately NOT here — pasting many
 // titles is the CLI's job, not a modal's.
 type AddOptions struct {
 	Lane  string // "" = the store's default lane
@@ -397,9 +399,8 @@ type AddOptions struct {
 // refuse — BEFORE the modal closes, so the typed line survives as a
 // still-open modal instead of a refusal round trip. Due goes through the same
 // ParseDue mirror SetFields uses and refs through the same empty check; the
-// estimate check is deliberately STRICTER than furrow, which clamps instead
-// of refusing (measured on dev 60074b8: `--value 9` exits 0 and stores 5) —
-// a silent clamp would stamp an estimate the user did not type.
+// estimate check is furrow's own range (`--value 9` is exit 2), with 0 for "none
+// given".
 func (o AddOptions) Validate() error {
 	if o.Draft && o.Repo != "" {
 		return fmt.Errorf("draft conflicts with repo %q — a draft attaches no repo", o.Repo)

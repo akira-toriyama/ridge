@@ -848,7 +848,7 @@ func TestEpicNewCreatesTheBoxInTheDefaultLane(t *testing.T) {
 	if got == nil {
 		t.Fatal("the created box is not on the board after the write landed")
 	}
-	if len(got.Repos)+len(got.MemberRepos) != 0 || !got.Lane.Default {
+	if len(got.SlotRepos)+len(got.Repos) != 0 || !got.Lane.Default {
 		t.Errorf("the new box is %+v, want no repo and the default lane", got)
 	}
 }
@@ -963,7 +963,7 @@ func TestEpicOverlaySurvivesTheBoxLeavingTheBoard(t *testing.T) {
 	prov.truth = func() *board.Board {
 		return board.NewBoard(
 			[]*board.Task{{ID: "t-a", Title: "a", Status: "ready", Priority: 10}},
-			board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
+			board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, SlotRepos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
 		)
 	}
 	if err := prov.Reload(); err != nil {
@@ -1125,12 +1125,12 @@ func TestEpicDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 func scriptedEpicBoard() *board.Board {
 	return board.NewBoard(
 		[]*board.Task{{ID: "t-a", Title: "a", Status: "ready", Priority: 10, Repos: []string{"lab/lab"}}},
-		board.EpicInfo{ID: "e-one", Title: "最初の箱", Repos: []string{"lab/lab"}, Total: 1},
-		board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
+		board.EpicInfo{ID: "e-one", Title: "最初の箱", Repos: []string{"lab/lab"}, SlotRepos: []string{"lab/lab"}, Total: 1},
+		board.EpicInfo{ID: "e-two", Title: "二番目の箱", Repos: []string{"lab/lab"}, SlotRepos: []string{"lab/lab"}, Lane: board.FixtureEpicLane("active")},
 		// The closed box. It stays out of Epics(), so no test that walks the
 		// panel sees it — but Epic() resolves it, which is the only way the
 		// way back has anything to aim at.
-		board.EpicInfo{ID: "e-shut", Title: "閉じた箱", Repos: []string{"lab/lab"},
+		board.EpicInfo{ID: "e-shut", Title: "閉じた箱", Repos: []string{"lab/lab"}, SlotRepos: []string{"lab/lab"},
 			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
 	)
 }
