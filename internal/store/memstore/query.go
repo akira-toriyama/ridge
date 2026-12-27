@@ -120,8 +120,8 @@ var realButUnsupported = map[string]string{
 	"value": "ordinal comparison", "effort": "ordinal comparison",
 	"priority": "ordinal comparison", "roi": "ordinal comparison",
 	"created": "date comparison", "updated": "date comparison",
-	"closed": "date comparison",
-	"due":    "date comparison", "depends-on": "graph traversal",
+	"closed": "date comparison", "start": "date comparison",
+	"due": "date comparison", "depends-on": "graph traversal",
 	"blocks": "graph traversal", "descendant-of": "graph traversal",
 	"ancestor-of": "graph traversal",
 }
@@ -134,7 +134,7 @@ var isValues = map[string]bool{
 }
 
 // presenceValues is `furrow vocab query-presence` minus the fields the
-// fixture does not carry (assignee-repo, follows — furrow v11) — the
+// fixture does not carry (assignee-repo, follows — furrow v12) — the
 // vocabulary no:/has: take. Note the plurals: furrow has `deps` and `refs`, never `dep`.
 var presenceValues = map[string]bool{
 	"label": true, "repo": true, "epic": true, "value": true,

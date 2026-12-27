@@ -3,6 +3,9 @@ package memstore
 import (
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/akira-toriyama/ridge/internal/board"
 )
 
 // Revisit mirrors furrow's RevisitReasons over the fixture: open tasks only,
@@ -88,6 +91,20 @@ func TestDepDoneNamesThreeDepsAndCountsTheRest(t *testing.T) {
 	} {
 		if got := depDoneDetail(tc.deps, done); got != tc.want {
 			t.Errorf("%v: %q, want %q", tc.deps, got, tc.want)
+		}
+	}
+}
+
+// A task whose start is still ahead is meant to sit untouched until then, so
+// its age says nothing before that day.
+func TestRevisitHoldsStaleWhileAStartIsAhead(t *testing.T) {
+	start := New().Board().Task("t-h6vc").Start
+	for now, want := range map[time.Time]int{start.Add(-time.Hour): 0, start.Add(time.Hour): 1} {
+		restore := board.SetClock(func() time.Time { return now }, nil)
+		rows, err := New().Revisit("id:t-h6vc")
+		restore()
+		if err != nil || len(rows) != want {
+			t.Errorf("at %v: %+v, %v — want %d row(s)", now, rows, err, want)
 		}
 	}
 }

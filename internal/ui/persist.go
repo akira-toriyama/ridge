@@ -722,9 +722,9 @@ func syncNote(r board.SyncReport) string {
 		parts = append(parts, fmt.Sprintf("stash left behind: %d (furrow sync --json)", r.Stash))
 	}
 	if !r.Complete && len(r.Pending) == 0 && r.Stash == 0 {
-		// A forward guard: furrow's complete is exactly "no pending body and
-		// no stash" today (sync.go's defer), so this fires only if furrow
-		// grows a third leftover.
+		// A forward guard: furrow's one other leftover is a pull-only sync's
+		// (sync.go's Unpublished), which ridge never runs, so this fires only
+		// if furrow grows another.
 		parts = append(parts, "incomplete — furrow sync --json says what is left")
 	}
 	return strings.Join(parts, " · ")

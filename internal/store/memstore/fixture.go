@@ -679,7 +679,7 @@ func fixtureTasks() []*board.Task {
 // `epic-dep-missing` is in furrow's lint vocabulary at severity ERROR. Same
 // deal graph.go strikes staying cycle-safe over a board that has no cycles.
 //
-// Repos and Repos arrive derived too, from the members' own repos, and
+// Repos and SlotRepos arrive derived too, from the members' own repos, and
 // fixture_test pins them the same way: a box with no member has neither.
 //
 // The lanes are load-bearing for the epic overlay, not decoration:

@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/akira-toriyama/ridge/internal/board"
+	"github.com/akira-toriyama/ridge/internal/store/memstore"
 	"github.com/akira-toriyama/ridge/internal/ui"
 )
 
@@ -893,6 +894,25 @@ func TestContractStartAheadAgreesWithFurrowShow(t *testing.T) {
 	}
 	if said == 0 || said == len(ids) {
 		t.Errorf("furrow says (not yet) in %d of %d lanes — the premise of this test moved", said, len(ids))
+	}
+}
+
+// The help overlay prints a copy of two furrow vocabularies, and nothing else
+// reads the copy: it offered `has:claim` after furrow had dropped the field.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractHelpPrintsFurrowsQueryVocabularies(t *testing.T) {
+	_, dir := newLabProvider(t)
+	frame, err := ui.New(memstore.New(), ui.Options{}).Dump(400, 90, "help", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, vocab := range map[string]string{"has:/no: ": "query-presence", "is:": "query-is"} {
+		want := "· " + key + strings.Join(strings.Fields(string(lab(t, dir, "furrow", "vocab", vocab))), "|") + " "
+		if !strings.Contains(frame, want) {
+			t.Errorf("the help must print %q, as `furrow vocab %s` has it", want, vocab)
+		}
 	}
 }
 

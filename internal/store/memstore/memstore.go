@@ -406,7 +406,7 @@ func (p *Store) Revisit(q string) ([]board.Revisit, error) {
 		if t.Effort == 0 {
 			rs = append(rs, board.RevisitReason{Code: "effort-unset", Detail: "effort estimate missing"})
 		}
-		if isStale(t, now) {
+		if isStale(t, now) && !g.StartAhead(t.ID) {
 			days := int(now.Sub(t.Updated).Hours() / 24)
 			rs = append(rs, board.RevisitReason{Code: "stale", Detail: fmt.Sprintf("no update in %dd (threshold %dd)", days, staleDays)})
 		}
