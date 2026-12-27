@@ -170,6 +170,11 @@ func TestQueryRefusesRatherThanGuessing(t *testing.T) {
 			t.Errorf("Query(%q) refusal should say why: %v", q, err)
 		}
 	}
+	for _, k := range []string{"start", "follows", "assignee-repo"} {
+		if err := queryErr(t, k+":x"); !strings.Contains(err.Error(), "real furrow qualifier") {
+			t.Errorf("furrow has %s:, and the refusal must not call it unknown: %v", k, err)
+		}
+	}
 }
 
 func TestQueryMatchesFixture(t *testing.T) {

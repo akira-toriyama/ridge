@@ -124,10 +124,11 @@ var realButUnsupported = map[string]string{
 	"due": "date comparison", "depends-on": "graph traversal",
 	"blocks": "graph traversal", "descendant-of": "graph traversal",
 	"ancestor-of": "graph traversal",
+	"follows":     "follower lookup", "assignee-repo": "assignee lookup",
 }
 
 // isValues is `furrow vocab query-is` minus the two the fixture cannot
-// answer (unlaned, delegated — furrow v11), which are refused as unknown.
+// answer (unlaned, delegated — furrow v12), which are refused as unknown.
 var isValues = map[string]bool{
 	"actionable": true, "blocked": true, "stale": true, "open": true,
 	"closed": true, "draft": true, "unfiled": true, "overdue": true,
