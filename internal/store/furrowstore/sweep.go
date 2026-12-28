@@ -137,7 +137,7 @@ func (p *Store) Archive(ids []string) error {
 
 // Unarchive restores exactly ids via `furrow unarchive <ids>`
 // (board.Provider). All-or-nothing furrow-side: a miss is exit 1 with the
-// misses in details, an id already on the hot board exit 2.
+// misses in details, an id already on the board exit 2.
 func (p *Store) Unarchive(ids []string) error {
 	if err := board.ValidateSweepIDs("unarchive", ids); err != nil {
 		return err

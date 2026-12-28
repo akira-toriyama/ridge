@@ -153,7 +153,7 @@ func (p *Store) Unarchive(ids []string) error {
 	var missing []string
 	for _, id := range ids {
 		if b.Task(id) != nil {
-			return fmt.Errorf("%s is not archived — it is already on the hot board", id)
+			return fmt.Errorf("%s is not archived — it is already on the board", id)
 		}
 		if !archived[id] {
 			missing = append(missing, id)

@@ -71,7 +71,7 @@ func TestSweepArchiveRoundTripSurvivesReload(t *testing.T) {
 	if len(s.Archivable) != 0 {
 		t.Errorf("archivable after the write = %+v", s.Archivable)
 	}
-	if err := p.Unarchive([]string{"o-1"}); err == nil || !strings.Contains(err.Error(), "already on the hot board") {
+	if err := p.Unarchive([]string{"o-1"}); err == nil || !strings.Contains(err.Error(), "already on the board") {
 		t.Errorf("unarchive of a hot task = %v", err)
 	}
 	if err := p.Unarchive([]string{"d-old", "ghost"}); err == nil || !strings.Contains(err.Error(), "nothing was restored") {
