@@ -39,11 +39,11 @@ jobs:
 # no shipped-binary smoke to run beyond what the core test job already covers. Add
 # one here if a CLI entry point ever grows.
 
-  # The furrowstore contract suite self-skips when the furrow binary is absent
-  # (store_test.go: LookPath guard) — which is exactly what happened in the ci
-  # job above: the hub go-ci runner has no furrow, so the ONLY tests that pin
-  # the real CLI grammar never executed here. Measured (t-74y3): three semantic
-  # mutations of store.go (--clear-value→--clear-effort, dropping Add's -l,
+  # A test that execs furrow skips itself when the binary is absent (the
+  # LookPath guards in store_test.go and cli_test.go), and the hub go-ci runner
+  # of the ci job above has none, so the ONLY tests that pin the real CLI
+  # grammar never execute there. Measured (t-74y3): three semantic mutations of
+  # store.go (--clear-value→--clear-effort, dropping Add's -l,
   # --before→--after) all rode a green CI. This job installs the pinned furrow
   # release and runs the suite for real; bump the pin alongside furrow
   # releases (the fleet's own task-lane.yml pin lags a flag day behind).
@@ -76,7 +76,7 @@ jobs:
           echo "${FURROW_SHA256}  /tmp/furrow.tgz" | sha256sum -c -
           tar -C /tmp -xzf /tmp/furrow.tgz furrow
           sudo install -m 0755 /tmp/furrow /usr/local/bin/furrow
-      - name: Contract tests against the real CLI
+      - name: Every test, with the real CLI on PATH
         env:
           GOTOOLCHAIN: local
         run: |
@@ -86,4 +86,9 @@ jobs:
           # Without it a new FURROW_RELEASE replays the pass recorded against
           # the old one — the move to v10.1.0 went green on a v9.0.1 result
           # printed as "(cached)" (runs 45146328879, 45196696455).
-          go test -count=1 ./internal/store/furrowstore/ -run TestContract -v
+          #
+          # The whole module, with no -run and no package list: under
+          # `./internal/store/furrowstore/ -run TestContract` two tests that need
+          # furrow ran in no job at all, one for its name and one for its package
+          # (t-8p4a). -v prints each result, so a SKIP shows in the log.
+          go test -count=1 -v ./...

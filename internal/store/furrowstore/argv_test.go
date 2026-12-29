@@ -12,12 +12,7 @@ import (
 // A title is user free text and furrow's parser reads a leading `-` as a
 // shorthand flag, so every command that takes one as a positional needs `--`.
 // These run a real `furrow` against a throwaway store; they skip where the
-// binary is absent, like the rest of the contract suite. TestContract* is not
-// decoration: build.yml's contract job runs `-run TestContract` against the
-// pinned release, and a lab test outside that name never executes in CI at
-// all — the ci job has no furrow and this package is bite-exempt (found by
-// review: the draft test's first name left `--draft` with zero CI coverage,
-// and three pre-existing tests here had the same hole).
+// binary is absent, like the rest of the contract suite.
 
 // bite-exempt: execs a real furrow binary and always skips where furrow is not
 func TestContractAddAcceptsATitleStartingWithADash(t *testing.T) {
