@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Provider is the seam between the UI and the task store — the port; the
@@ -485,14 +486,14 @@ type FieldPatch struct {
 // third would need furrow to export its tokenizer.
 
 // QTerm spells one field:value term. The value is wrapped in double quotes
-// when it holds a character the lexer would reinterpret: ASCII whitespace
-// splits terms (a bare `label:needs review` becomes TWO terms — exit 0,
-// empty result, no warning) and a comma OR-splits (`label:a,b` answers a
-// BROADER query). Quoting suppresses each; U+3000 and NBSP do NOT split, so
-// they need none. A value QSpellable refuses cannot be spelled at all and is
-// passed through unchanged — refuse it before it reaches here.
+// when it holds a character the lexer would not take as part of it: ASCII
+// whitespace splits terms (a bare `label:needs review` becomes TWO terms —
+// exit 0, empty result, no warning), a comma OR-splits (`label:a,b` answers a
+// BROADER query), a single quote opens a quoted run, and every other Unicode
+// space (U+3000, NBSP) is refused outright. Quoting suppresses each. A value
+// QSpellable refuses cannot be spelled at all: refuse it before it reaches here.
 func QTerm(field, value string) string {
-	if strings.ContainsAny(value, " \t\r\n,") {
+	if strings.ContainsAny(value, ",'") || strings.ContainsFunc(value, unicode.IsSpace) {
 		return field + `:"` + value + `"`
 	}
 	return field + ":" + value
@@ -503,11 +504,12 @@ func QTerm(field, value string) string {
 func QSpellable(value string) bool { return !strings.Contains(value, `"`) }
 
 // QFields cuts a typed query on the lexer's separators — space, tab, CR and
-// LF, and nothing else: U+3000, NBSP and every other Unicode space are value
-// characters (measured against furrow, whose lexer names exactly these four;
-// strings.Fields would split a value holding one, t-j39t). Quoting is NOT
-// honoured: a quoted value with an ASCII space inside comes out as fragments,
-// and each caller handles those as it already did.
+// LF, and nothing else (measured against furrow, whose lexer names exactly
+// these four). U+3000, NBSP and every other Unicode space separate nothing:
+// furrow refuses a bare one, and inside quotes it is part of the value, which
+// strings.Fields would cut (t-j39t). Quoting is NOT honoured: a quoted value
+// with an ASCII space inside comes out as fragments, and each caller handles
+// those as it already did.
 func QFields(raw string) []string {
 	return strings.FieldsFunc(raw, func(r rune) bool {
 		return r == ' ' || r == '\t' || r == '\r' || r == '\n'
@@ -517,10 +519,9 @@ func QFields(raw string) []string {
 // QAnd composes terms into one query: whitespace between terms is the
 // lexer's implicit AND, so the parts are joined by a single space, empty
 // parts dropped. Each part is trimmed with TrimSpace, which is wider than the
-// lexer (U+3000 and NBSP are value characters there): a part whose edge
-// holds one would lose it, so callers hand in already-trimmed text — the
-// typed query is trimmed where it is stored (filter.go, views.go) — and a
-// term from QTerm has no such edge.
+// lexer's separators: a U+3000 or NBSP at a part's edge goes too, where furrow
+// would refuse the query. No value loses one, because a value holds one only
+// inside quotes, and then the edge is the quote.
 func QAnd(parts ...string) string {
 	var kept []string
 	for _, p := range parts {

@@ -262,8 +262,8 @@ func TestDropBlockedTokenSplitsOnlyWhereTheLexerDoes(t *testing.T) {
 		{"label:ui is:blocked", "label:ui", true},
 		{"is:blocked label:ui", "label:ui", true},
 		{"label:ui\tis:blocked\tepic:e-1", "label:ui epic:e-1", true},
-		{"label:全角　空白 is:blocked", "label:全角　空白", true},
-		{"label:nb\u00a0sp is:blocked", "label:nb\u00a0sp", true},
+		{"label:\"全角\u3000空白\" is:blocked", "label:\"全角\u3000空白\"", true},
+		{"label:\"nb\u00a0sp\" is:blocked", "label:\"nb\u00a0sp\"", true},
 		{`label:"needs review" is:blocked`, `label:"needs review"`, true},
 		// Only the exact token: a negation is not the toggle's term, and a
 		// token glued to a quote is not either. Quoting is not honoured beyond
@@ -283,7 +283,7 @@ func TestDropBlockedTokenSplitsOnlyWhereTheLexerDoes(t *testing.T) {
 // unchanged, wide space included.
 func TestBlockedToggleRoundTripsAValueHoldingAWideSpace(t *testing.T) {
 	m := boardModel(t, 140, 40)
-	const q = "label:全角　空白"
+	const q = "label:\"全角\u3000空白\""
 	m.applyFilter(q)
 	m.ti.SetValue(q)
 	m.Update(tea.KeyPressMsg{Code: 'b', Text: "b"})

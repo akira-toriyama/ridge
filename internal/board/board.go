@@ -814,8 +814,8 @@ func (b *Board) SetBody(id, body string) error {
 }
 
 // dueOffset is furrow's signed-offset form: a sign, a count, and a
-// minute/hour/day/week unit. The sign and a zero count are both legal
-// (`-1d` back-dates, `+0d` means "now").
+// minute/hour/day/week unit. Either sign is legal (`-1d` back-dates); a zero
+// count has the shape but is refused (ParseDue).
 var dueOffset = regexp.MustCompile(`^[+-][0-9]+[mhdw]$`)
 
 // ParseDue mirrors furrow's `--due` grammar so the TUI can validate a keystroke
@@ -831,6 +831,11 @@ func ParseDue(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if dueOffset.MatchString(s) {
 		n, err := strconv.Atoi(s[:len(s)-1]) // Atoi keeps the sign
+		if err == nil && n == 0 {
+			// furrow's refusal, word for word (internal/app/due.go).
+			return time.Time{}, fmt.Errorf("due %q is a zero offset, which promises this very second; "+
+				"spell today as its date (%s) or push it ahead (+1d)", s, nowFn().In(Zone()).Format("2006-01-02"))
+		}
 		if err == nil {
 			unit := map[byte]time.Duration{
 				'm': time.Minute,

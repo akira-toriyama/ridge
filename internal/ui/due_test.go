@@ -62,7 +62,7 @@ func TestEditMenuRendersDueInTheSpellingItsInputReadsBack(t *testing.T) {
 // The offset forms furrow accepts have to be reachable from the overlay — an
 // hour-scale snooze is the whole reason `+2h` exists.
 func TestEditDueAcceptsFurrowsOffsetForms(t *testing.T) {
-	for _, form := range []string{"+1m", "+2h", "-1d", "+0d"} {
+	for _, form := range []string{"+1m", "+2h", "-1d"} {
 		t.Run(form, func(t *testing.T) {
 			m := editModel(t, "t-9sa6")
 			m.edit.menuIdx = int(fieldDue)

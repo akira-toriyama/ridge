@@ -24,8 +24,9 @@ func fixedNow(t *testing.T, at time.Time) {
 	t.Cleanup(SetClock(func() time.Time { return at }, nil))
 }
 
-// The grammar is furrow's, measured against the real binary (2026-08-10):
-// signed offsets in m/h/d/w — including 0 and negatives — a bare day that means
+// The grammar is furrow's, measured against the real binary (2026-08-10; the
+// zero offset 2026-12-29): signed offsets in m/h/d/w — negatives included, zero
+// not — a bare day that means
 // the WHOLE day (end of it in the board's calendar), a zone-less day+time
 // read in that calendar, and an RFC3339 instant. A form ridge refuses is a
 // form the UI cannot reach at all, so the mirror has to be as wide as the
@@ -42,8 +43,6 @@ func TestParseDueMatchesFurrowsOffsetGrammar(t *testing.T) {
 		{"+1m", now.Add(time.Minute)},
 		{"+1h", now.Add(time.Hour)},
 		{"-1d", now.Add(-24 * time.Hour)},
-		{"+0d", now},
-		{"-0d", now},
 		{"+2w", now.Add(14 * 24 * time.Hour)},
 		{"+90m", now.Add(90 * time.Minute)},
 		{"-12h", now.Add(-12 * time.Hour)},
@@ -118,6 +117,26 @@ func TestParseDueRefusesWhatFurrowRefuses(t *testing.T) {
 	for _, want := range []string{"YYYY-MM-DD", "YYYY-MM-DDTHH:MM", "RFC3339", "+1d"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal must name %q the way furrow's does: %v", want, err)
+		}
+	}
+}
+
+// A zero offset is a deadline already passed as it is written, and furrow
+// refuses it by that name. "Not a date" would send the reader to the list of
+// forms, which has offsets in it.
+func TestParseDueRefusesAZeroOffsetAsFurrowDoes(t *testing.T) {
+	fixedZone(t, "TEST", 9)
+	fixedNow(t, time.Date(2026, 8, 10, 23, 30, 0, 0, time.UTC)) // the 11th in the board's calendar
+	for _, in := range []string{"+0d", "-0d", "+0h", "+0m", "-0w", "+00d", " +0d "} {
+		got, err := ParseDue(in)
+		if err == nil {
+			t.Errorf("ParseDue(%q) = %s, want a refusal", in, got.Format(time.RFC3339))
+			continue
+		}
+		for _, want := range []string{"zero offset", "2026-08-11", "+1d"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("ParseDue(%q): the refusal must name %q: %v", in, want, err)
+			}
 		}
 	}
 }
