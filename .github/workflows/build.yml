@@ -23,6 +23,7 @@ jobs:
     with:
       go-version-file: go.mod
       gotoolchain: local
+      golangci-lint-version: v2.14.0 # scripts/lint.sh reads this line
       deadcode: true
 
   # Do the tests this pull request adds actually bite? The gate runs them against
