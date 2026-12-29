@@ -38,7 +38,9 @@ import (
 //	is:            the whole query-is vocabulary, is:stale included
 //	no:/has:       the whole query-presence vocabulary
 //	bare words     case-insensitive substring; a leading - negates, and
-//	               quotes hold a phrase together
+//	               quotes hold a phrase together. A word that puts =, !=, < or
+//	               > where a furrow qualifier's colon belongs (lane=ready)
+//	               REFUSES in furrow's sentence; foo=bar is text
 //	quoting        a value list splits on commas OUTSIDE quotes — label:"a","b"
 //	               is two alternatives, label:"a,b" is one holding a literal
 //	               comma. A quote may only open a part and must close it
@@ -363,6 +365,10 @@ func parseQuery(s string, v queryVocab) parsedQuery {
 				q.problems = append(q.problems, fmt.Sprintf("mismatched quotes in %q", tok))
 				continue
 			}
+			if why := missingColon(tok); why != "" {
+				q.problems = append(q.problems, why)
+				continue
+			}
 			t.vals = []qval{{text: strings.ToLower(text)}}
 			q.terms = append(q.terms, t)
 			continue
@@ -461,6 +467,44 @@ func parseQuery(s string, v queryVocab) parsedQuery {
 		}
 	}
 	return q
+}
+
+// missingColon is furrow's refusal, word for word, of an unquoted bare word
+// that spells a qualifier without its colon; "" is any other word. It asks
+// about every qualifier furrow has, the ones the fixture cannot evaluate
+// included: `start=x` as text would be the silent zero furrow refuses.
+// furrow also refuses `meta.<key>=` for a key the board's config declares;
+// the fixture has no config, so that word stays text. Measured against
+// v12.0.0 on 2026-12-29 (t-6feg).
+func missingColon(tok string) string {
+	word := strings.TrimLeft(tok, "-")
+	neg := (len(tok)-len(word))%2 == 1 // two dashes cancel
+	at := strings.IndexAny(word, "=<>")
+	if at < 0 {
+		return ""
+	}
+	key, val, flip := word[:at], word[at:], false
+	if k, ok := strings.CutSuffix(key, "!"); ok && val[0] == '=' {
+		key, flip = k, true
+	} else if v, ok := strings.CutPrefix(val, "<>"); ok {
+		val, flip = v, true
+	}
+	key = strings.ToLower(key)
+	why, unsupported := realButUnsupported[key]
+	switch {
+	case strings.HasSuffix(why, " comparison"):
+		val = strings.TrimLeft(val, "=") // value>=3 is value:>=3
+	case unsupported || queryKeys[key]:
+		val = strings.TrimLeft(val, "=<>")
+	default:
+		return ""
+	}
+	if strings.Trim(val, "=<>") == "" {
+		val = "<value>"
+	}
+	dash := map[bool]string{true: "-"}
+	return fmt.Sprintf(`invalid query: %s takes a colon: write %s%s:%s, or quote the word (%s"%s") to search for that text (in %q)`,
+		key, dash[neg != flip], key, val, dash[neg], word, tok)
 }
 
 // refuseUnknown records a refusal for every value outside the vocabulary —

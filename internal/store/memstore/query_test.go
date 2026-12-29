@@ -762,3 +762,55 @@ func TestQueryIsOverdueIncludesAClosedTask(t *testing.T) {
 		t.Errorf("is:overdue = %v, want t-late and t-shut — furrow answers the closed task too", got)
 	}
 }
+
+// Every sentence here is furrow v12.0.0's own, from its answer to the same
+// word on 2026-12-29 (t-6feg). The fixture used to search for the word as
+// text, and 0 rows read as "no task is ready".
+func TestQueryRefusesAQualifierWithoutItsColon(t *testing.T) {
+	for _, tc := range []struct{ q, want string }{
+		{`lane=ready`, `invalid query: lane takes a colon: write lane:ready, or quote the word ("lane=ready") to search for that text (in "lane=ready")`},
+		{`-lane=ready`, `invalid query: lane takes a colon: write -lane:ready, or quote the word (-"lane=ready") to search for that text (in "-lane=ready")`},
+		{`--lane=ready`, `invalid query: lane takes a colon: write lane:ready, or quote the word ("lane=ready") to search for that text (in "--lane=ready")`},
+		{`lane!=ready`, `invalid query: lane takes a colon: write -lane:ready, or quote the word ("lane!=ready") to search for that text (in "lane!=ready")`},
+		{`-lane!=ready`, `invalid query: lane takes a colon: write lane:ready, or quote the word (-"lane!=ready") to search for that text (in "-lane!=ready")`},
+		{`lane<>ready`, `invalid query: lane takes a colon: write -lane:ready, or quote the word ("lane<>ready") to search for that text (in "lane<>ready")`},
+		{`LANE=Ready`, `invalid query: lane takes a colon: write lane:Ready, or quote the word ("LANE=Ready") to search for that text (in "LANE=Ready")`},
+		{`lane=`, `invalid query: lane takes a colon: write lane:<value>, or quote the word ("lane=") to search for that text (in "lane=")`},
+		{`lane=ready=x`, `invalid query: lane takes a colon: write lane:ready=x, or quote the word ("lane=ready=x") to search for that text (in "lane=ready=x")`},
+		// Only an ordered field keeps the comparison.
+		{`lane>=ready`, `invalid query: lane takes a colon: write lane:ready, or quote the word ("lane>=ready") to search for that text (in "lane>=ready")`},
+		{`value>=3`, `invalid query: value takes a colon: write value:>=3, or quote the word ("value>=3") to search for that text (in "value>=3")`},
+		{`value==3`, `invalid query: value takes a colon: write value:3, or quote the word ("value==3") to search for that text (in "value==3")`},
+		{`value>=`, `invalid query: value takes a colon: write value:<value>, or quote the word ("value>=") to search for that text (in "value>=")`},
+	} {
+		if got := queryErr(t, tc.q).Error(); got != tc.want {
+			t.Errorf("Query(%q)\n got %s\nwant %s", tc.q, got, tc.want)
+		}
+	}
+	// `furrow vocab query-qualifiers`, then the three keys it leaves out.
+	for _, k := range strings.Fields(`lane epic follows label repo assignee-repo id title body
+		value effort priority roi created updated closed start due
+		depends-on blocks descendant-of ancestor-of is has no`) {
+		if err := queryErr(t, k+"=x"); !strings.Contains(err.Error(), k+" takes a colon: write "+k+":x,") {
+			t.Errorf("%s=x: %v", k, err)
+		}
+	}
+	if err := queryErr(t, `lane="ready"`); !strings.Contains(err.Error(), "mismatched quotes") {
+		t.Errorf("furrow reads the quotes first: %v", err)
+	}
+}
+
+func TestQuerySearchesForAWordThatNamesNoQualifier(t *testing.T) {
+	s := NewWith(board.NewBoard([]*board.Task{
+		{ID: "t-text", Status: "backlog", Title: "set foo=bar and lane=ready, a>b"},
+		{ID: "t-none", Status: "backlog", Title: "nothing"},
+	}))
+	for _, q := range []string{`foo=bar`, `FOO=bar`, `"lane=ready"`, `'lane=ready'`, `a>b`, `=ready`, `-lanes=ready lane`} {
+		if got := mustQuery(t, s, q); ids(got...) != "t-text" {
+			t.Errorf("Query(%s) = %v, want t-text", q, got)
+		}
+	}
+	if got := mustQuery(t, s, `-"lane=ready"`); ids(got...) != "t-none" {
+		t.Errorf(`-"lane=ready" = %v, want t-none`, got)
+	}
+}
