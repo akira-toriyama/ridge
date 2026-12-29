@@ -81,6 +81,7 @@ jobs:
           GOTOOLCHAIN: local
         run: |
           furrow --help >/dev/null
+          false # throwaway: turn contract red to see branch protection stop the merge (t-8p4a)
           # -count=1 is load-bearing: go test's result cache keys on files
           # inside the module, so the furrow binary on PATH is not part of it.
           # Without it a new FURROW_RELEASE replays the pass recorded against
