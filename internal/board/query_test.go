@@ -3,18 +3,18 @@ package board
 import "testing"
 
 // The -q facts QTerm encodes were measured against the real furrow binary
-// (slicemode.go once held them): ASCII whitespace and a comma reinterpret a
-// bare value, quoting suppresses both, and the CJK/NBSP spaces are not
-// separators at all — so a value holding only those must NOT be quoted, or
-// the quotes become part of the search.
-func TestQTermQuotesOnlyWhatTheLexerWouldSplit(t *testing.T) {
+// (slicemode.go once held them): bare, ASCII whitespace and a comma reinterpret
+// the value, and any other Unicode space or a single quote makes furrow refuse
+// the query. Quoting suppresses each.
+func TestQTermQuotesWhatFurrowWouldNotTakeBare(t *testing.T) {
 	for _, tc := range []struct{ value, want string }{
 		{"bbq", "label:bbq"},
 		{"needs review", `label:"needs review"`},
 		{"tui,cli", `label:"tui,cli"`},
 		{"a\tb", "label:\"a\tb\""},
-		{"全角　空白", "label:全角　空白"},
-		{"nb sp", "label:nb sp"},
+		{"全角\u3000空白", "label:\"全角\u3000空白\""},
+		{"nb\u00a0sp", "label:\"nb\u00a0sp\""},
+		{"it's", `label:"it's"`},
 		{"", "label:"},
 	} {
 		if got := QTerm("label", tc.value); got != tc.want {
@@ -64,8 +64,8 @@ func TestQFieldsSplitsOnlyWhereTheLexerDoes(t *testing.T) {
 		{"  ", nil},
 		{"label:ui", []string{"label:ui"}},
 		{"label:ui  is:blocked\tepic:e-1\n", []string{"label:ui", "is:blocked", "epic:e-1"}},
-		{"label:全角　空白 is:blocked", []string{"label:全角　空白", "is:blocked"}},
-		{"label:nb\u00a0sp is:blocked", []string{"label:nb\u00a0sp", "is:blocked"}},
+		{"label:\"全角\u3000空白\" is:blocked", []string{"label:\"全角\u3000空白\"", "is:blocked"}},
+		{"label:\"nb\u00a0sp\" is:blocked", []string{"label:\"nb\u00a0sp\"", "is:blocked"}},
 		{`label:"needs review"`, []string{`label:"needs`, `review"`}},
 	} {
 		got := QFields(tc.raw)

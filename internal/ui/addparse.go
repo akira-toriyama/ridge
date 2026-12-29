@@ -168,7 +168,7 @@ func parseAddLine(raw string) (title string, tk addTokens) {
 				continue
 			}
 			if _, err := board.ParseDue(v); err != nil {
-				tk.bad = append(tk.bad, f.raw+" — not a date (YYYY-MM-DD / +1d …)")
+				tk.bad = append(tk.bad, f.raw+" — want YYYY-MM-DD or a nonzero offset (+1d …)")
 				continue
 			}
 			tk.due = v // last one wins; the grammar's one spelling is ParseDue's

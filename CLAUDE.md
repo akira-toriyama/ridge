@@ -24,11 +24,12 @@
   `internal/views`（保存した view のディスク上の語彙と、views.toml の I/O。ridge が書くファイルはこれだけ）。
   filter は furrow の `-q` への素通しで、ridge は query の文法を持たない（memstore の近似の評価器は、-dump と
   テストのためだけにある）。避けられない「綴り」の事実は 3 つある。値の引用符、空白による AND、どの文字が空白か
-  （lexer の ASCII の区切り 4 つ。U+3000 と NBSP は値の文字なので、query に `strings.Fields` を決して使わない
-  — t-j39t）。この 3 つは、port の隣に `board.QTerm` / `QAnd` / `QFields` として置く。入力された query を token の
-  単位で読む 2 つ（normalkeys.go の `dropBlockedToken`、addmode.go の `inheritContext`）は `QFields` を通る。
-  ridge が持つ -q の知識の残りは、この 2 つである（入力された query の「端」は、今も `TrimSpace` で削る。これは
-  lexer より広い — filter.go、views.go、`QAnd`）。層の契約の正本は、各 package の先頭の doc comment。
+  （lexer の ASCII の区切り 4 つ。U+3000 と NBSP は区切りではない。引用符の中では値の文字で、外では furrow が
+  query を断る。だから query に `strings.Fields` を決して使わない — t-j39t）。この 3 つは、port の隣に
+  `board.QTerm` / `QAnd` / `QFields` として置く。入力された query を token の単位で読む 2 つ（normalkeys.go の
+  `dropBlockedToken`、addmode.go の `inheritContext`）は `QFields` を通る。ridge が持つ -q の知識の残りは、この
+  2 つである（入力された query の「端」は、今も `TrimSpace` で削る。これは lexer より広い — filter.go、views.go、
+  `QAnd`）。層の契約の正本は、各 package の先頭の doc comment。
 - テストは stdlib だけを使う（testify は使わない）。
 
 ## bubbletea v2 の落とし穴（既知。再発見しない）
