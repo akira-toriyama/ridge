@@ -26,8 +26,8 @@ func TestPersistBodyAndNoteTakeABoxID(t *testing.T) {
 	for _, e := range b.EpicsAll() {
 		if strings.TrimSpace(e.Body) != "" {
 			with++
-			if !strings.Contains(e.Body, "activated") {
-				t.Errorf("%s's record must carry an activation line, the reason the body is read at all: %q", e.ID, e.Body)
+			if !strings.Contains(e.Body, " → active — ") {
+				t.Errorf("%s's record must carry a move's line, the reason the body is read at all: %q", e.ID, e.Body)
 			}
 		}
 	}

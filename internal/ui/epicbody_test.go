@@ -34,7 +34,7 @@ func TestEpicBodyStageShowsTheRecordAndAppendsANote(t *testing.T) {
 		t.Fatalf("the body row must open a list stage: %+v", m.epic)
 	}
 	out := frame(m)
-	for _, want := range []string{"body — the box's own record", "2026-07-16 09:12 activated", "a append a paragraph · e $EDITOR · g/G ^u/^d page · esc back"} {
+	for _, want := range []string{"body — the box's own record", "2026-07-16 09:12 shortlist → active — ", "a append a paragraph · e $EDITOR · g/G ^u/^d page · esc back"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the body stage lost %q:\n%s", want, out)
 		}
@@ -95,18 +95,17 @@ func TestEpicBodyEditorResultLandsOnTheBox(t *testing.T) {
 }
 
 // `e` is refused while a store-first write of this overlay has landed
-// unread: `epic activate --note` appends to the record furrow-side, and a
-// $EDITOR round trip started on the pre-activation Body would hand
+// unread: `epic move` appends its line to the record furrow-side, and a
+// $EDITOR round trip started on the Body from before the move would hand
 // PersistBody a replacement without that line (found by review).
 func TestEpicBodyEditorIsRefusedInsideAStoreFirstWindow(t *testing.T) {
 	t.Setenv("TMPDIR", t.TempDir()) // editBodyCmd's temp file; only $EDITOR's exit removes it
 	m := boxOverlay(t, "e-fw2m")
-	// A real store-first write of this overlay, IN FLIGHT: the standing
-	// gate's ⏎, undrained.
-	m.epic.menuIdx = int(epicFieldStanding)
-	press(m, "enter", "enter")
+	// A real store-first write of this overlay, IN FLIGHT: a move, undrained.
+	chooseLane(t, m, "standing")
+	press(m, "enter")
 	if !m.storeFirstInflight() {
-		t.Fatal("setup: the standing write must be in flight")
+		t.Fatal("setup: the move must be in flight")
 	}
 	m.epic.menuIdx = int(epicFieldBody)
 	press(m, "enter")

@@ -47,14 +47,15 @@ type refEdgeJSON struct {
 	To   string `json:"to"`
 }
 
-func (r rmJSON) toReport() board.RemoveReport {
+// toReport reads the epic's lane against rules, the vocabulary of the last load.
+func (r rmJSON) toReport(rules board.EpicRules) board.RemoveReport {
 	rep := board.RemoveReport{DryRun: r.DryRun, Force: r.Force}
 	for _, t := range r.Tasks {
-		rep.Tasks = append(rep.Tasks, board.RemovedTask{ID: t.ID, Title: t.Title, Repeat: t.Repeat, Due: fromPtr(t.Due)})
+		rep.Tasks = append(rep.Tasks, board.RemovedTask{ID: t.ID, Title: t.Title, Repeat: t.Repeat, Start: fromPtr(t.Start), Due: fromPtr(t.Due)})
 	}
 	if len(r.Epics) > 0 {
 		e := r.Epics[0]
-		rep.Epic = &board.RemovedEpic{ID: e.ID, Title: e.Title, Active: e.Active}
+		rep.Epic = &board.RemovedEpic{ID: e.ID, Title: e.Title, Active: epicLaneOf(rules, e.Lane).Active}
 	}
 	for _, d := range r.References.Deps {
 		rep.References.Deps = append(rep.References.Deps, board.RefEdge{From: d.From, To: d.To})
@@ -145,7 +146,7 @@ func (p *Store) Remove(ids []string, o board.RemoveOptions) (board.RemoveReport,
 	if len(reply.Tasks) != len(unique) {
 		return board.RemoveReport{}, fmt.Errorf("furrow rm: the report names %d of %d targets", len(reply.Tasks), len(unique))
 	}
-	return reply.toReport(), nil
+	return reply.toReport(board.EpicRules{}), nil // `rm` reports no epic
 }
 
 // EpicRemove is `furrow epic rm <id>` (board.Provider): the same contract
@@ -168,5 +169,5 @@ func (p *Store) EpicRemove(id string, o board.RemoveOptions) (board.RemoveReport
 	if len(reply.Epics) != 1 || reply.Epics[0].ID != id {
 		return board.RemoveReport{}, fmt.Errorf("furrow epic rm: the report does not name %s", id)
 	}
-	return reply.toReport(), nil
+	return reply.toReport(p.Board().EpicRules()), nil
 }

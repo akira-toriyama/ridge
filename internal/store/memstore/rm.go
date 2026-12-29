@@ -93,7 +93,7 @@ func removeWith(b *board.Board, removed map[string]bool) *board.Board {
 		e.OpenDeps = slices.DeleteFunc(e.OpenDeps, func(d string) bool { return removed[d] })
 		epics = append(epics, e)
 	}
-	return board.NewStoreBoard(b.Lanes(), tasks, epics, b.Writable(), b.SchemaState())
+	return board.NewStoreBoard(b.Lanes(), tasks, b.EpicRules(), epics, b.Writable(), b.SchemaState())
 }
 
 // referencedErr is furrow's refusal in its words (app/remove.go
@@ -127,7 +127,7 @@ func (p *Store) Remove(ids []string, o board.RemoveOptions) (board.RemoveReport,
 			return board.RemoveReport{}, fmt.Errorf("task not found: %s", id)
 		}
 		targets[id] = true
-		rep.Tasks = append(rep.Tasks, board.RemovedTask{ID: t.ID, Title: t.Title, Repeat: t.Repeat, Due: t.Due})
+		rep.Tasks = append(rep.Tasks, board.RemovedTask{ID: t.ID, Title: t.Title, Repeat: t.Repeat, Start: t.Start, Due: t.Due})
 	}
 	rep.References = referencesTo(b, targets)
 	if !rep.References.Empty() && !o.Force {
@@ -155,7 +155,7 @@ func (p *Store) EpicRemove(id string, o board.RemoveOptions) (board.RemoveReport
 	if e == nil {
 		return board.RemoveReport{}, fmt.Errorf("unknown epic %q", id)
 	}
-	rep := board.RemoveReport{DryRun: !o.Apply, Force: o.Force, Epic: &board.RemovedEpic{ID: e.ID, Title: e.Title, Active: e.Active}}
+	rep := board.RemoveReport{DryRun: !o.Apply, Force: o.Force, Epic: &board.RemovedEpic{ID: e.ID, Title: e.Title, Active: e.Lane.Active}}
 	rep.References = referencesTo(b, map[string]bool{id: true})
 	if !rep.References.Empty() && !o.Force {
 		return board.RemoveReport{}, referencedErr(id, rep.References)

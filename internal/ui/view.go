@@ -622,11 +622,11 @@ func (m *Model) helpLayer() *lg.Layer {
 	rows := []string{strings.Join(shelves, "\n\n")}
 
 	// The has:/no: fields are furrow's presence vocabulary as `furrow vocab
-	// query-presence` prints it (v11), and the is: values `furrow vocab
+	// query-presence` prints it (v12), and the is: values `furrow vocab
 	// query-is`'s; re-measure there when furrow grows a field.
 	syntax := wrapJoin([]string{"filter syntax (furrow -q):",
 		"field:value · comma = OR · leading - negates",
-		"· has:/no: label|repo|assignee-repo|claim|epic|value|effort|deps|refs|checklist|closed|body|due|repeat|follows",
+		"· has:/no: label|repo|assignee-repo|epic|value|effort|deps|refs|checklist|closed|body|start|due|repeat|follows",
 		"· is:actionable|blocked|stale|open|closed|draft|unfiled|unlaned|overdue|delegated",
 		"· value:>=4 · updated:>=-2w · epic:/depends-on:/blocks: · free words over title+body"}, " ", inner)
 	foot := m.th.dim.Render(syntax)

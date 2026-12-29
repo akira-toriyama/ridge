@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/akira-toriyama/ridge/internal/board"
+	"github.com/akira-toriyama/ridge/internal/store/memstore"
 	"github.com/akira-toriyama/ridge/internal/ui"
 )
 
@@ -68,7 +69,7 @@ func lab(t *testing.T, dir string, name string, args ...string) []byte {
 }
 
 // labAdd creates one task. A single `add --json` answers with ONE object
-// (only --stdin bulk answers with an array) — a shape the contract suite
+// (only `add --batch` answers with an array) — a shape the contract suite
 // itself discovered.
 func labAdd(t *testing.T, dir, title string, extra ...string) string {
 	t.Helper()
@@ -113,7 +114,7 @@ func TestContractLoadMapsTheStore(t *testing.T) {
 	t2 := labAdd(t, dir, "二番目のタスク")
 	lab(t, dir, "furrow", "check", t1, "0")
 	lab(t, dir, "furrow", "set", t2, "--add-dep", t1)
-	lab(t, dir, "furrow", "epic", "add", "箱", "-r", "lab/lab", "--goal", "テスト用")
+	lab(t, dir, "furrow", "epic", "add", "箱", "--goal", "テスト用")
 	lab(t, dir, "furrow", "set", t1, "-e", "箱")
 	// A closed member: v11's bare `ls` hides it (load passes --all), and it
 	// is the one finished member `epic ls`'s progress counts.
@@ -594,7 +595,7 @@ func TestContractEpicDepsReachTheSnapshot(t *testing.T) {
 	// The closed dep RESOLVES — that is what `epic ls --all` buys — but it must
 	// not join the default population, which surfaces index as a picker.
 	cd := b.Epic(closedDep)
-	if cd == nil || cd.Closed.IsZero() {
+	if cd == nil || !cd.Lane.Closed || cd.ClosedAt.IsZero() {
 		t.Errorf("%s is closed and must reach the snapshot WITH its stamp: %+v", closedDep, cd)
 	}
 	for _, x := range b.Epics() {
@@ -731,6 +732,11 @@ func TestContractRevisitCarriesFurrowsReasons(t *testing.T) {
 	blocker := labAdd(t, dir, "先に終わる方", "--value", "1", "--effort", "1")
 	lab(t, dir, "furrow", "done", blocker)
 	waiter := labAdd(t, dir, "終わった dep を持つ方", "--value", "2", "--effort", "2", "--dep", blocker)
+	// One dep-done per task, when the last dep is done.
+	second := labAdd(t, dir, "先に終わる方 2", "--value", "1", "--effort", "1")
+	lab(t, dir, "furrow", "done", second)
+	freed := labAdd(t, dir, "2 つとも終わった方", "--value", "2", "--effort", "2", "--dep", blocker+","+second)
+	halfway := labAdd(t, dir, "1 つ残る方", "--value", "2", "--effort", "2", "--dep", blocker+","+sized)
 
 	rows, err := p.Revisit("")
 	if err != nil {
@@ -746,6 +752,12 @@ func TestContractRevisitCarriesFurrowsReasons(t *testing.T) {
 	}
 	if _, ok := by[sized]; ok {
 		t.Errorf("%s is sized and fresh; it must not surface", sized)
+	}
+	if rs := by[halfway]; len(rs) != 0 {
+		t.Errorf("%s still waits on %s; reasons = %+v, want none", halfway, sized, rs)
+	}
+	if rs := by[freed]; len(rs) != 1 || rs[0].Code != "dep-done" || rs[0].Detail != "all 2 deps are done ("+strings.Join(slices.Sorted(slices.Values([]string{blocker, second})), ", ")+")" {
+		t.Errorf("%s reasons = %+v, want one dep-done naming both deps", freed, rs)
 	}
 	if rs := by[waiter]; len(rs) != 1 || rs[0].Code != "dep-done" || rs[0].Detail != "dep "+blocker+" is done" {
 		t.Errorf("%s reasons = %+v, want one dep-done naming %s", waiter, rs, blocker)
@@ -814,10 +826,11 @@ func TestNextLanesExcludeTerminalLanesLikeFurrowDoes(t *testing.T) {
 // the mapping pinned where furrow is not on PATH.)
 func TestLanesFromDropsTerminalLanesFromNext(t *testing.T) {
 	lanes := lanesFrom(boardJSON{
-		Lanes:     []string{"inbox", "ready", "in-progress", "done", "icebox"},
-		NextLanes: []string{"ready", "in-progress", "done"},
-		Terminal:  []string{"done", "icebox"},
-		DoneLane:  "done",
+		Lanes:            []string{"inbox", "ready", "in-progress", "waiting", "done", "icebox"},
+		NextLanes:        []string{"ready", "in-progress", "done"},
+		Terminal:         []string{"waiting", "done", "icebox"},
+		StartIgnoreLanes: []string{"in-progress", "done", "icebox"},
+		DoneLane:         "done",
 	})
 	got := map[string]board.Lane{}
 	for _, l := range lanes {
@@ -837,6 +850,94 @@ func TestLanesFromDropsTerminalLanesFromNext(t *testing.T) {
 	// narrower than what furrow's own IsTerminal answers.
 	if !got["done"].Terminal || !got["icebox"].Terminal || got["ready"].Terminal || got["inbox"].Terminal || got["in-progress"].Terminal {
 		t.Errorf("Terminal must mirror terminal exactly: %+v", lanes)
+	}
+	// StartIgnored is start_ignore_lanes verbatim: `waiting` is terminal and
+	// not in it, and `furrow show` says `(not yet)` there.
+	for name, l := range got {
+		if l.StartIgnored != (name == "in-progress" || name == "done" || name == "icebox") {
+			t.Errorf("%s: StartIgnored = %t, want start_ignore_lanes' own answer", name, l.StartIgnored)
+		}
+	}
+}
+
+// `(not yet)` beside a start date is furrow's word, and which lanes withhold it
+// is the board's config (start_ignore_lanes): the two agree lane by lane, on a
+// board that chose its own.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractStartAheadAgreesWithFurrowShow(t *testing.T) {
+	p, dir := newLabProvider(t)
+	lab(t, dir, "furrow", "config", "set", "start.ignore_lanes", "ready,bin")
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]string{}
+	for _, l := range p.Board().Lanes() {
+		id := labAdd(t, dir, l.Name+" に置いた一枚", "--start", "+30d")
+		lab(t, dir, "furrow", "set", id, "--lane", l.Name)
+		ids[l.Name] = id
+	}
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	g := board.NewGraph(p.Board())
+	said := 0
+	for lane, id := range ids {
+		want := strings.Contains(string(lab(t, dir, "furrow", "show", id)), "(not yet)")
+		if want {
+			said++
+		}
+		if got := g.StartAhead(id); got != want {
+			t.Errorf("%s: StartAhead = %t, furrow show says (not yet): %t", lane, got, want)
+		}
+	}
+	if said == 0 || said == len(ids) {
+		t.Errorf("furrow says (not yet) in %d of %d lanes — the premise of this test moved", said, len(ids))
+	}
+}
+
+// The help overlay prints a copy of two furrow vocabularies, and nothing else
+// reads the copy: it offered `has:claim` after furrow had dropped the field.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractHelpPrintsFurrowsQueryVocabularies(t *testing.T) {
+	_, dir := newLabProvider(t)
+	frame, err := ui.New(memstore.New(), ui.Options{}).Dump(400, 90, "help", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, vocab := range map[string]string{"has:/no: ": "query-presence", "is:": "query-is"} {
+		want := "· " + key + strings.Join(strings.Fields(string(lab(t, dir, "furrow", "vocab", vocab))), "|") + " "
+		if !strings.Contains(frame, want) {
+			t.Errorf("the help must print %q, as `furrow vocab %s` has it", want, vocab)
+		}
+	}
+}
+
+// furrow refuses a write that would leave a task with an unfinished dep in a
+// next lane. The board applied the move already, so the refusal's text is all
+// the user has: it must lead with the task and the deps it waits on.
+//
+// bite-exempt: execs a real furrow binary and always skips where furrow is not
+// on PATH — which is CI's bite job, so the gate can never judge it there
+func TestContractAMoveOfABlockedTaskIntoANextLaneIsRefused(t *testing.T) {
+	p, dir := newLabProvider(t)
+	dep := labAdd(t, dir, "先の一枚", "--lane", "backlog")
+	id := labAdd(t, dir, "待つ一枚", "--lane", "backlog", "--dep", dep)
+	for _, lane := range []string{"ready", "in-progress"} {
+		_, err := p.PersistMove(id, lane, "", "")
+		wantKind(t, err, "ready-blocked")
+		if head, _, ok := strings.Cut(err.Error(), " — "); !ok || !strings.Contains(head, id) || !strings.Contains(head, dep) || len(head) > 200 {
+			t.Errorf("the refusal must open with the task and its dep: %v", err)
+		}
+	}
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Board().Task(id).Status; got != "backlog" {
+		t.Errorf("the refused move left %s in %s", id, got)
 	}
 }
 
@@ -871,7 +972,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || rep.Created == "" || rep.Due.IsZero() || rep.Completed {
+	if rep == nil || rep.Created == "" || rep.Due.IsZero() || !rep.Start.IsZero() {
 		t.Fatalf("done answered no usable series report: %+v", rep)
 	}
 	if !rep.Due.After(x.Due) {
@@ -908,7 +1009,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID || mv.Repeat.Completed {
+	if mv.Repeat == nil || mv.Repeat.Created == "" || mv.Repeat.Created == succ.ID {
 		t.Fatalf("set --lane done answered no usable series report: %+v", mv.Repeat)
 	}
 	if err := p.Reload(); err != nil {
@@ -924,7 +1025,7 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	// the shortest series that can be spent is two closes long. The due is
 	// tomorrow, never a literal: a late close jumps every lapsed occurrence,
 	// so once a fixed date's second occurrence is in the past the FIRST close
-	// already spends the series ({Skipped:1 Completed:true}) — the literal
+	// already spends the series (Skipped 1, no successor) — the literal
 	// 2026-10-01 did exactly that from 2026-10-09 on, and main was red from
 	// the next push (2026-10-20) with every furrow release, v6.0.0 to v9.0.1.
 	tomorrow := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
@@ -933,15 +1034,33 @@ func TestContractRepeatRidesTheLoadAndBothCloses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || rep.Created == "" || rep.Completed {
+	if rep == nil || rep.Created == "" {
 		t.Fatalf("the first close of a two-occurrence series must mint the second: %+v", rep)
 	}
 	rep, err = p.PersistDone(rep.Created)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep == nil || !rep.Completed || rep.Created != "" || !rep.Due.IsZero() {
-		t.Errorf("closing the last occurrence must report completed with no successor: %+v", rep)
+	if rep == nil || rep.Created != "" || !rep.Due.IsZero() {
+		t.Errorf("closing the last occurrence must report no successor: %+v", rep)
+	}
+
+	// A series that counts from a start has no due at all, which must not read
+	// as the series having ended.
+	began := labAdd(t, dir, "着手日で回る", "--start", tomorrow, "--repeat", "weekly")
+	if err := p.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	first := p.Board().Task(began)
+	if first.Start.IsZero() || !first.Due.IsZero() || !first.RepeatAnchor.Equal(first.Start) {
+		t.Fatalf("start %v, due %v, anchor %v — want a start alone, and the rule counting from it", first.Start, first.Due, first.RepeatAnchor)
+	}
+	rep, err = p.PersistDone(began)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep == nil || rep.Created == "" || !rep.Due.IsZero() || !rep.Start.After(first.Start) {
+		t.Errorf("the close must name the next occurrence by its start: %+v", rep)
 	}
 }
 
@@ -1062,8 +1181,16 @@ func TestSyncProgressDecodesIntoTheReport(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"committed":false,"pulled":true,"pushed":true,"conflict":false,"complete":true}`), &prog); err != nil {
 		t.Fatal(err)
 	}
-	if got := prog.report(); !got.Complete || len(got.Committed) != 0 || len(got.Pending) != 0 {
+	if got := prog.report(); !got.Complete || got.LocalOnly || len(got.Committed) != 0 || len(got.Pending) != 0 {
 		t.Errorf("report = %+v, want complete and nothing named", got)
+	}
+	// A standalone board whose branch tracks no upstream (furrow v12): exit 0,
+	// complete, and nothing left this machine.
+	if err := json.Unmarshal([]byte(`{"committed":true,"pulled":false,"pushed":false,"conflict":false,"complete":true,"local_only":true,"committed_bodies":["t-a"]}`), &prog); err != nil {
+		t.Fatal(err)
+	}
+	if got := prog.report(); !got.Complete || !got.LocalOnly {
+		t.Errorf("report = %+v, want complete and local only", got)
 	}
 }
 

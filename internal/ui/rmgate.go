@@ -344,8 +344,8 @@ func (m *Model) renderRmGate(st *rmState, title string, inner int) string {
 				continue
 			}
 			when := ""
-			if !t.Due.IsZero() {
-				when = ", due " + t.Due.In(board.Zone()).Format("2006-01-02")
+			if dates := seriesDates(t.Start, t.Due); dates != "" {
+				when = ", " + dates
 			}
 			line("repeat: carries a series ("+t.Repeat+when+") — removing it ends the series; no successor is minted", th.warn.Render)
 		}
@@ -369,7 +369,7 @@ func (m *Model) renderRmGate(st *rmState, title string, inner int) string {
 			// whole warning — the overlay's rule that a precondition is
 			// stated before the press, not after. Off the report, not the
 			// board: the board may be minutes staler than the read.
-			line("This is the ACTIVE box: withdrawing it vacates its repo slot, and furrow says nothing about that.", th.warn.Render)
+			line("This is an ACTIVE box: withdrawing it vacates its repo slot, and furrow says nothing about that.", th.warn.Render)
 		}
 		if n, k := len(rep.Assets.Deleted), len(rep.Assets.Kept); n > 0 || k > 0 {
 			s := fmt.Sprintf("assets: %d deleted", n)

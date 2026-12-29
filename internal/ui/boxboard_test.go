@@ -72,9 +72,8 @@ func TestATwoRepoBoxIsListedUnderBothAndAddressableInEach(t *testing.T) {
 	}
 }
 
-// The repo-less box has somewhere to go, last. furrow refuses to ACTIVATE one
-// but will hold one, so an "every box" overview that dropped it would be
-// lying by omission.
+// The repo-less box has somewhere to go, last: an "every box" overview that
+// dropped it would be lying by omission.
 func TestARepoLessBoxLandsInItsOwnGroupLast(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-bare", Title: "repo の無い箱"},
@@ -100,24 +99,24 @@ func TestARepoLessBoxLandsInItsOwnGroupLast(t *testing.T) {
 
 // The scope toggle is what makes a box closed in an earlier session reachable
 // at all — the overview is the surface that can show every one of them at
-// once, and `m` from here is the door to reopen.
+// once, and `m` from here is the door to the way back.
 func TestTheScopeToggleAddsTheClosedBoxesAndTheCursorSurvivesIt(t *testing.T) {
 	m := boardModel(t, 240, 50)
 	m.openBoxes()
 	open := m.buildBoxes()
-	if open.Row(boxKey("tomo/kyushu-trip", "e-2b7h")) != nil {
+	if open.Row(boxKey(boxNoRepo, "e-2b7h")) != nil {
 		t.Fatal("the default scope must not carry a closed box")
 	}
 	press(m, "z")
 	all := m.buildBoxes()
 	m.boxes.lay = all
-	if all.Row(boxKey("tomo/kyushu-trip", "e-2b7h")) == nil {
+	if all.Row(boxKey(boxNoRepo, "e-2b7h")) == nil {
 		t.Fatal("z must widen the population to the closed boxes")
 	}
 
 	// Narrowing again with the cursor ON a closed row must move the cursor,
 	// not leave it pointing at a row that is no longer packed.
-	m.boxes.sel = boxKey("tomo/kyushu-trip", "e-2b7h")
+	m.boxes.sel = boxKey(boxNoRepo, "e-2b7h")
 	press(m, "z")
 	l := m.buildBoxes()
 	m.clampBoxesSel(l)
@@ -156,7 +155,7 @@ func TestTheBoxOverviewKeysAreActuallyBound(t *testing.T) {
 func TestDrillDownEmitsTheEpicSliceTermForOpenAndClosedBoxes(t *testing.T) {
 	for _, tc := range []struct{ name, repo, id string }{
 		{"open", "tomo/kyushu-trip", "e-fw2m"},
-		{"closed", "tomo/kyushu-trip", "e-2b7h"},
+		{"closed", boxNoRepo, "e-2b7h"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := boardModel(t, 240, 50)
@@ -186,7 +185,7 @@ func TestManageOpensTheOverlayOnTheSelectedBox(t *testing.T) {
 	m.boxes.all = true
 	m.openBoxes()
 	m.renderBoxes()
-	m.boxes.sel = boxKey("tomo/kyushu-trip", "e-2b7h")
+	m.boxes.sel = boxKey(boxNoRepo, "e-2b7h")
 	press(m, "m")
 	if m.mode != modeEpic || m.epic == nil || m.epic.id != "e-2b7h" {
 		t.Fatalf("m must open the overlay on the selected box, mode=%v epic=%+v", m.mode, m.epic)
@@ -227,14 +226,15 @@ func TestBoxOverviewDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		// Grouping, the active marker, furrow's derived numbers, and the four
 		// epic dep edges the whole board has, inline.
 		{"boxes", []string{"boxes by repo", "scope open", "tomo/kyushu-trip",
-			glyphEpicActive + " e-fw2m", "6/18", "←e-p3dx", "1 stuck"}},
+			glyphEpicActive + " e-fw2m", "6/18", "←e-p3dx", "1 stuck",
+			glyphEpicActive + " 2 active", glyphEpicNamed + " 1 shortlist", "1 someday", "2 standing"}},
 		// The widened scope and the closed row, which has no other frame.
-		{"boxesall", []string{"scope open + closed", "2 closed",
+		{"boxesall", []string{"scope open + closed", glyphDone + " 1 achieved", glyphDone + " 1 dropped",
 			glyphDone + " e-2b7h", "closed 2026-07-15"}},
 		// The waiting box (furrow #321): its row's mark, its strip's spelled
 		// form, and the header telling the two kinds of wait apart.
 		{"boxeswaiting", []string{"e-m8kd", "1/2 " + glyphWaiting,
-			"waiting until 2027-03-31 (t-w7ne)", "1 waiting until a due", "2 waiting on boxes"}},
+			"waiting until 2027-03-31 (t-w7ne)", "1 waiting until a date", "2 waiting on boxes"}},
 	} {
 		t.Run(tc.demo, func(t *testing.T) {
 			out := strings.Join(dumpFrame(t, 240, 44, tc.demo), "\n")
@@ -254,7 +254,7 @@ func TestGroupTotalsAreTheServedNumbersSummed(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-a", Title: "一", Repos: []string{"r/r"}, Done: 2, Total: 5},
 		board.EpicInfo{ID: "e-b", Title: "二", Repos: []string{"r/r"}, Done: 1, Total: 3,
-			Closed: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
 	)
 	l := packBoxes(b.EpicsAll(), true, 240)
 	if len(l.Groups) != 1 || l.Groups[0].Done != 3 || l.Groups[0].Total != 8 {
@@ -338,7 +338,7 @@ func TestEveryViewThatOpensAModalAlsoDrawsIt(t *testing.T) {
 				t.Fatalf("the overlay did not take the keyboard in the %s view", tc.view)
 			}
 			out := frame(m)
-			for _, want := range []string{"box e-c4mt", "standing", "pinned", "meta"} {
+			for _, want := range []string{"box e-c4mt", "lane", "labels", "meta"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("%s view: the overlay owns the keyboard but %q is not on screen", tc.view, want)
 				}
@@ -472,7 +472,7 @@ func TestLeavingTheOverlayRestoresTheOverviewNote(t *testing.T) {
 func TestHeaderCountsABoxOnceHoweverManyReposItNames(t *testing.T) {
 	b := board.NewBoard(nil,
 		board.EpicInfo{ID: "e-both", Title: "二重", Repos: []string{"a/a", "b/b"},
-			Active: true, Done: 1, Total: 2},
+			Lane: board.FixtureEpicLane("active"), Done: 1, Total: 2},
 	)
 	m := New(memstore.NewWith(b), Options{})
 	m.w, m.h = 240, 50
@@ -520,7 +520,7 @@ func TestEveryAdvertisedOverviewKeyActsOnSomething(t *testing.T) {
 	// ^d pages by rows; on a column with more rows than half a canvas it must
 	// move, and it must stop rather than wrap at the end.
 	m = setup()
-	m.boxes.sel = boxKey("tomo/kyushu-trip", "e-fw2m")
+	m.boxes.sel = boxKey("tomo/kyushu-trip", "e-9wtv")
 	before := m.boxes.sel
 	press(m, "ctrl+d")
 	if m.boxes.sel == before {
@@ -542,7 +542,7 @@ func TestTheStripCarriesTheBoxsWholeRecord(t *testing.T) {
 			Deps: []string{"e-open", "e-shut", "e-gone"}, OpenDeps: []string{"e-open"}},
 		board.EpicInfo{ID: "e-open", Title: "開いている依存", Done: 1, Total: 2},
 		board.EpicInfo{ID: "e-shut", Title: "閉じた依存",
-			Closed: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
 	)
 	m := New(memstore.NewWith(b), Options{})
 	m.w, m.h = 240, 50
@@ -586,7 +586,7 @@ func TestTheEpicDepTagIsColouredByEpicResolutionNotTheTaskGraph(t *testing.T) {
 			Deps: []string{"e-gone"}},
 		board.EpicInfo{ID: "e-open", Title: "開いている", Repos: []string{"b/b"}},
 		board.EpicInfo{ID: "e-shut", Title: "閉じている", Repos: []string{"b/b"},
-			Closed: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)},
 	)
 	m := New(memstore.NewWith(b), Options{})
 	m.w, m.h = 240, 50

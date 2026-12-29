@@ -49,8 +49,9 @@ func TestStoreFirstLandedWriteIsReReadWhenALaterOneIsRefused(t *testing.T) {
 	cmd1 := storeFirst(m, "epic set e-one", func() error {
 		return p.EpicSet("e-one", board.EpicPatch{Goal: &goal})
 	})
-	cmd2 := storeFirst(m, "epic activate e-two", func() error {
-		return p.EpicActivate("e-two", "")
+	cmd2 := storeFirst(m, "epic move e-two active", func() error {
+		_, err := p.EpicMove("e-two", "active", "")
+		return err
 	})
 	if cmd1 == nil {
 		t.Fatal("the first store-first write did not fire")
@@ -127,8 +128,9 @@ func TestALandedWriteSurvivesADroppedReconcile(t *testing.T) {
 	// A new write is queued before the reconcile lands, so onReloadDone drops it.
 	p.epicErr, p.epicFailAt = errors.New("epic-not-found"), 1
 	p.epicCalls = 0
-	next := storeFirst(m, "epic activate e-two", func() error {
-		return p.EpicActivate("e-two", "")
+	next := storeFirst(m, "epic move e-two active", func() error {
+		_, err := p.EpicMove("e-two", "active", "")
+		return err
 	})
 	m.onReloadDone(reconcile().(reloadDoneMsg))
 	if !m.unreadLanded {

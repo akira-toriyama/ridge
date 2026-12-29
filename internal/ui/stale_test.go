@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -24,7 +23,7 @@ type driftStore struct {
 	records  map[string]string
 	onReload func(b *board.Board)
 	reloads  int
-	reopen   error
+	moveErr  error
 	// epicRemove is EpicRemove's scripted refusal on the APPLY (the preview
 	// still answers), the shape of a box withdrawn under the gate.
 	epicRemove error
@@ -72,11 +71,11 @@ func (d *driftStore) Remove(ids []string, o board.RemoveOptions) (board.RemoveRe
 	return d.Provider.Remove(ids, o)
 }
 
-func (d *driftStore) EpicReopen(id string) error {
-	if d.reopen != nil {
-		return d.reopen
+func (d *driftStore) EpicMove(id, lane, note string) (board.EpicMoveReport, error) {
+	if d.moveErr != nil {
+		return board.EpicMoveReport{}, d.moveErr
 	}
-	return d.Provider.EpicReopen(id)
+	return d.Provider.EpicMove(id, lane, note)
 }
 
 func driftOverlay(t *testing.T, d *driftStore, id string) *Model {
@@ -237,8 +236,7 @@ func TestCloseGateCountsFromAReRead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m.epic.menuIdx = int(epicFieldClosed)
-	_, read := m.Update(keyMsg("enter"))
+	read := chooseLane(t, m, "achieved")
 	if m.epic.stage != stageGate || m.epic.closeFresh || read == nil {
 		t.Fatalf("the gate must open reading on a live store: stage=%d fresh=%v cmd=%v", m.epic.stage, m.epic.closeFresh, read != nil)
 	}
@@ -265,22 +263,20 @@ func TestCloseGateCountsFromAReRead(t *testing.T) {
 	}
 }
 
-// The fixture's snapshot IS its store, so the gate is fresh at once; and a
-// closed box's row (reopen) reads its own state and never waits for a read.
+// The fixture's snapshot IS its store, so the gate is fresh at once; and a move
+// out of a closed lane leaves nothing behind to count, so it opens no gate.
 func TestCloseGateIsFreshOnTheFixture(t *testing.T) {
 	m := boxOverlay(t, "e-fw2m")
-	m.epic.menuIdx = int(epicFieldClosed)
-	_, c := m.Update(keyMsg("enter"))
+	c := chooseLane(t, m, "achieved")
 	if c != nil || !m.epic.closeFresh || !strings.Contains(m.status, "still open") {
 		t.Errorf("the fixture's gate must open fresh: cmd=%v fresh=%v status=%q", c != nil, m.epic.closeFresh, m.status)
 	}
 	press(m, "esc")
 	d := newDriftStore()
 	m = driftOverlay(t, d, "e-3v8p")
-	m.epic.menuIdx = int(epicFieldClosed)
-	_, c = m.Update(keyMsg("enter"))
-	if c != nil || !m.epic.closeFresh || !strings.Contains(m.status, "reopen e-3v8p") {
-		t.Errorf("reopen must not wait for a read: cmd=%v fresh=%v status=%q", c != nil, m.epic.closeFresh, m.status)
+	chooseLane(t, m, "someday")
+	if m.epic.stage != stageInput || d.reloads != 0 || !strings.Contains(m.status, "dropped → someday") {
+		t.Errorf("the way back must open on the reason at once: stage=%d reloads=%d status=%q", m.epic.stage, d.reloads, m.status)
 	}
 }
 
@@ -289,13 +285,12 @@ func TestCloseGateIsFreshOnTheFixture(t *testing.T) {
 func TestCloseGateRefusesToReadUnderAWriteInFlight(t *testing.T) {
 	d := newDriftStore()
 	m := driftOverlay(t, d, "e-fw2m")
-	m.epic.menuIdx = int(epicFieldStanding)
-	press(m, "enter", "enter")
+	chooseLane(t, m, "standing")
+	press(m, "enter")
 	if !m.queueBusy() {
-		t.Fatal("setup: the standing write must be in flight")
+		t.Fatal("setup: the move must be in flight")
 	}
-	m.epic.menuIdx = int(epicFieldClosed)
-	_, c := m.Update(keyMsg("enter"))
+	c := chooseLane(t, m, "achieved")
 	if c != nil || m.epic.closeFresh || !strings.Contains(m.status, "a write is still in flight") || d.reloads != 0 {
 		t.Errorf("the gate must not read under the queue: cmd=%v fresh=%v status=%q reloads=%d", c != nil, m.epic.closeFresh, m.status, d.reloads)
 	}
@@ -444,16 +439,15 @@ func TestARefusedDeletePreviewReReadsTheBoard(t *testing.T) {
 	})
 }
 
-// The lifecycle row is one gate over two writes. A re-read that finds the
-// box closed by another session must not turn an open "close" gate into a
-// "reopen" gate under the user's hands: the ⏎ meant for the close reopened
-// the box (t-r4at). The gate backs out and says what moved.
-func TestCloseGateBacksOutWhenTheBoxWasClosedElsewhere(t *testing.T) {
+// A re-read can find the box in another lane than the one the close gate opened
+// on: another session closed it, or opened it for work. The ⏎ meant for the
+// first state must not land on the second (t-r4at), so the gate backs out and
+// says where the box is.
+func TestCloseGateBacksOutWhenTheBoxMovedElsewhere(t *testing.T) {
 	d := newDriftStore()
 	m := driftOverlay(t, d, "e-fw2m")
-	d.onReload = func(b *board.Board) { b.Epic("e-fw2m").Closed = board.Now() }
-	m.epic.menuIdx = int(epicFieldClosed)
-	_, read := m.Update(keyMsg("enter"))
+	d.onReload = func(b *board.Board) { b.Epic("e-fw2m").Lane = board.FixtureEpicLane("dropped") }
+	read := chooseLane(t, m, "achieved")
 	if read == nil || m.epic.stage != stageGate {
 		t.Fatal("setup: the gate must open reading")
 	}
@@ -461,28 +455,28 @@ func TestCloseGateBacksOutWhenTheBoxWasClosedElsewhere(t *testing.T) {
 	if m.epic == nil || m.epic.stage != stageMenu {
 		t.Fatalf("the gate must back out to the menu: %+v", m.epic)
 	}
-	if m.statusErr || !strings.HasSuffix(m.status, "box e-fw2m is closed now — this gate wrote nothing; ⏎ on the row reopens it") {
+	if m.statusErr || !strings.HasSuffix(m.status, "box e-fw2m is in dropped now — this gate wrote nothing") {
 		t.Errorf("status = %q (err=%v)", m.status, m.statusErr)
-	}
-	if strings.Contains(frame(m), "reopen this box") {
-		t.Error("no reopen gate may be open")
 	}
 	if len(m.pending) != 0 || m.inflight {
 		t.Error("nothing may be queued")
 	}
 
-	// The other direction: a reopen gate over a box that a re-read finds
-	// open. An unread refusal stays at the head of the line.
-	m.epic.menuIdx = int(epicFieldClosed)
-	press(m, "enter")
-	if m.epic.stage != stageGate || !strings.Contains(frame(m), "reopen this box") {
-		t.Fatalf("setup: the reopen gate must open (stage %d)", m.epic.stage)
+	// The other direction, over a gate that had already read once. An unread
+	// refusal stays at the head of the line.
+	d.onReload = nil
+	if read = chooseLane(t, m, "achieved"); read == nil {
+		t.Fatal("setup: the second gate must read too")
 	}
-	d.onReload = func(b *board.Board) { b.Epic("e-fw2m").Closed = time.Time{} }
+	m.Update(read())
+	if m.epic.stage != stageGate || !m.epic.closeFresh {
+		t.Fatalf("setup: the gate must be fresh (stage %d)", m.epic.stage)
+	}
+	d.onReload = func(b *board.Board) { b.Epic("e-fw2m").Lane = board.FixtureEpicLane("active") }
 	m.fail("an unread refusal")
 	runCmd(m, m.reloadCmd(""))
 	if m.epic.stage != stageMenu || !m.statusErr ||
-		m.status != "an unread refusal · box e-fw2m is open now — this gate wrote nothing; ⏎ on the row closes it" {
+		m.status != "an unread refusal · box e-fw2m is in active now — this gate wrote nothing" {
 		t.Errorf("stage %d status = %q (err=%v)", m.epic.stage, m.status, m.statusErr)
 	}
 }
@@ -614,13 +608,13 @@ func TestOverlayMenusAnswerTheStoreKeys(t *testing.T) {
 // without the re-read ridge kept a box furrow no longer listed (t-2wa3).
 func TestARefusedEpicWriteReReadsTheBoard(t *testing.T) {
 	d := newDriftStore()
-	d.reopen = fmt.Errorf(`unknown epic "e-3v8p" (epic-not-found)`)
+	d.moveErr = fmt.Errorf(`unknown epic "e-3v8p" (epic-not-found)`)
 	m := driftOverlay(t, d, "e-3v8p")
-	m.epic.menuIdx = int(epicFieldClosed)
-	press(m, "enter", "enter")
+	chooseLane(t, m, "someday")
+	press(m, "enter")
 	cmd := m.firePersist()
 	if cmd == nil {
-		t.Fatal("the reopen must be queued")
+		t.Fatal("the move must be queued")
 	}
 	_, after := m.Update(cmd())
 	if !m.statusErr || !strings.Contains(m.status, "epic-not-found") {

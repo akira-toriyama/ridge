@@ -73,7 +73,7 @@ const (
 
 // swimFoldOpen / swimFoldShut are the disclosure markers. ASCII because every
 // triangle in this repo is already spoken for — ▸ actionable, ▶ the box a repo
-// works out of, ◆ pinned, ▼/▶ the graph's arrowheads — and reusing one here
+// works out of, ▷ a box in a lane of the board's own, ▼/▶ the graph's arrowheads — and reusing one here
 // would put a second meaning one row above cards carrying the first.
 const (
 	swimFoldOpen = "[-]"
@@ -117,7 +117,7 @@ func swimNoTerm(axis sliceField) string {
 // swimVocab is the band ORDER for the current axis, taken from the same source
 // that axis already uses everywhere else: repo and label from the sorted vocab
 // the slice panel and the edit overlay share, epic from furrow's own order
-// (active first, then pinned, then open by id, then closed) — which is what
+// (the board's epic lane order, by id inside a lane) — which is what
 // `furrow ls --tree` groups by, and this view is that command's second
 // dimension. The sentinel is appended AFTER, never sorted in: its key is "".
 func (m *Model) swimVocab() []swimValue {
@@ -138,19 +138,8 @@ func (m *Model) swimVocab() []swimValue {
 		known := map[string]bool{}
 		for _, e := range m.b.EpicsAll() {
 			known[e.ID] = true
-			// Closed leads, the box overview's precedence: a closed box drawn
-			// as `◆ pinned` says the wrong thing about the only state that
-			// stops it from being work. (furrow clears active on close but
-			// leaves pinned, so the pair is reachable.)
-			marker := ""
-			switch {
-			case !e.Closed.IsZero():
-				marker = glyphDone
-			case e.Active:
-				marker = glyphEpicActive
-			case e.Pinned:
-				marker = glyphEpicPinned
-			}
+			marker, _ := m.boxLaneMark(e.Lane)
+			marker = strings.TrimSpace(marker)
 			out = append(out, swimValue{Key: e.ID, Label: e.Title, Marker: marker})
 		}
 		// An epic id no box resolves gets a band under its RAW id — the

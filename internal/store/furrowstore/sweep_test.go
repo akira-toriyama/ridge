@@ -109,7 +109,7 @@ func TestContractSweepRoundTrip(t *testing.T) {
 	}
 	// Unarchive: a hot id is exit 2, a miss is exit 1 with nothing restored,
 	// the real one comes back in the done lane with its stamp.
-	if err := p.Unarchive([]string{fresh}); err == nil || !strings.Contains(err.Error(), "already on the hot board") {
+	if err := p.Unarchive([]string{fresh}); err == nil || !strings.Contains(err.Error(), "already on the board") {
 		t.Errorf("unarchive of a hot task = %v", err)
 	}
 	if err := p.Unarchive([]string{old, "t-zzzzz"}); err == nil || !strings.Contains(err.Error(), "nothing was restored") {

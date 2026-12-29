@@ -245,7 +245,7 @@ func TestSliceEpicRowsKeepTheirCountAndStuckMarker(t *testing.T) {
 			WaitUntil: time.Date(2027, 3, 31, 14, 59, 59, 0, time.UTC), WaitTask: "t-w7ne"},
 	}
 	lanes := []board.Lane{{Name: "backlog"}}
-	b := board.NewStoreBoard(lanes, nil, cases, true, "")
+	b := board.NewStoreBoard(lanes, nil, board.NewBoard(nil).EpicRules(), cases, true, "")
 
 	m := boardModel(t, 240, 60)
 	m.b = b

@@ -193,7 +193,7 @@ func TestDeleteDemoFramesCarryWhatTheyExistFor(t *testing.T) {
 		{"rmrepeat", []string{"repeat: carries a series (FREQ=WEEKLY", "no successor is minted"}},
 		{"rmwait", []string{"reading what points at it…", "⏎ waits for the read"}},
 		{"rmrefused", []string{"no preview: a write is still in flight", "esc backs out"}},
-		{"epicrm", []string{"delete this box", "member(s):", "member   ", "⏎ arms --force (severs all", "This is the ACTIVE box"}},
+		{"epicrm", []string{"delete this box", "member(s):", "member   ", "⏎ arms --force (severs all", "This is an ACTIVE box"}},
 	} {
 		t.Run(tc.demo, func(t *testing.T) {
 			out := strings.Join(dumpFrame(t, 240, 44, tc.demo), "\n")

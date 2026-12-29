@@ -53,10 +53,9 @@ type persistOp struct {
 	// a refused one leaves no trace on the board at all — the reopened modal
 	// is the only thing that keeps the typed title alive.
 	epicAddTitle string
-	epicAddRepo  string
-	// note carries prose the WRITE computed — `epic deactivate`'s
-	// previous-active suggestion, which furrow derives from its activation log
-	// and ridge cannot, and a close's series report (repeatLine), whose
+	// note carries prose the WRITE computed — an epic move's
+	// previous-box suggestion, which furrow derives from its own activation
+	// stamps and ridge cannot, and a close's series report (repeatLine), whose
 	// successor id exists nowhere else until the re-read. run fills it on the
 	// queue's goroutine and the UI thread reads it only after persistDoneMsg
 	// has crossed the channel back, the same handoff addedID uses.
@@ -473,9 +472,8 @@ func (m *Model) storeFirstWrite(op persistOp, what string) tea.Cmd {
 //
 // A store-first write changes nothing on screen until it lands, so pressing
 // again is the natural mistake — and the queue would happily carry both. The
-// harm is not that furrow refuses the repeat (measured on v4.0.0: re-activating
-// the same box is exit 0, changed:[], and does not even add a second activation
-// record). It is that the overlay's rows still show the PRE-write values, so the
+// harm is not that furrow refuses the repeat (moving a box to the lane it is in
+// is exit 0, changed:[], and adds no second line to its record). It is that the overlay's rows still show the PRE-write values, so the
 // second gesture is aimed at a board the user cannot yet see, and its report
 // lands on the status line over the first write's.
 func (m *Model) refuseWhileWriting(label, what string) bool {
@@ -536,14 +534,14 @@ func (m *Model) persistPlacement(id, lane, gesture string) tea.Cmd {
 }
 
 // repeatLine is the one line a close's series report renders: `furrow
-// done`'s own words (seriesLine in furrow's cli), the due and the settled day
+// done`'s own words (seriesLine in furrow's cli), each date and the settled day
 // as the board-calendar day every ridge surface spells dates in. The successor's card arrives with the
 // re-read; this line is what names it, and until the re-read the only place
 // the id exists on screen.
 func repeatLine(r *board.RepeatReport) string {
 	line := "repeat: series complete — no further occurrences"
-	if !r.Completed {
-		line = fmt.Sprintf("repeat: next due %s (%s)", r.Due.In(board.Zone()).Format("2006-01-02"), r.Created)
+	if r.Created != "" {
+		line = "repeat: next " + seriesDates(r.Start, r.Due) + " (" + r.Created + ")"
 	}
 	if r.Skipped > 0 {
 		line += fmt.Sprintf(" — %d occurrence(s) skipped", r.Skipped)
@@ -552,6 +550,19 @@ func repeatLine(r *board.RepeatReport) string {
 		line += " — settled through " + r.Settled.In(board.Zone()).Format("2006-01-02")
 	}
 	return line
+}
+
+// seriesDates spells the dates an occurrence carries: a series counts from a
+// due or from a start, and one with both hands both on.
+func seriesDates(start, due time.Time) string {
+	var dates []string
+	if !start.IsZero() {
+		dates = append(dates, "start "+start.In(board.Zone()).Format("2006-01-02"))
+	}
+	if !due.IsZero() {
+		dates = append(dates, "due "+due.In(board.Zone()).Format("2006-01-02"))
+	}
+	return strings.Join(dates, ", ")
 }
 
 // reloadKey is `r`, from the board and from every full-screen view
@@ -688,26 +699,32 @@ func (m *Model) syncCmd() tea.Cmd {
 // published, the modified ones it left on this checkout (board.SyncReport
 // says what those are; the wording blames nobody, because a previous
 // session's own write and another operator's WIP look the same), and a
-// stash left behind. Three ids per list keeps the widest shape — seven and
-// seven, a stash — inside the 240-column floor (pinned by test); "" when
-// there is nothing to say.
+// stash left behind. A board with nowhere to push is only committed, and the
+// words say so. Three ids per list keeps the widest shape — seven and seven, a
+// stash — inside the 240-column floor (pinned by test); "" when there is
+// nothing to say.
 func syncNote(r board.SyncReport) string {
 	const shown = 3
 	var parts []string
+	landed, lands := "published", "publishes"
+	if r.LocalOnly {
+		landed, lands = "committed", "commits"
+		parts = append(parts, "local only")
+	}
 	if n := len(r.Committed); n > 0 {
-		parts = append(parts, fmt.Sprintf("published %d: %s", n, firstIDs(r.Committed, shown)))
+		parts = append(parts, fmt.Sprintf("%s %d: %s", landed, n, firstIDs(r.Committed, shown)))
 	}
 	if n := len(r.Pending); n > 0 {
-		parts = append(parts, fmt.Sprintf("NOT published %d: %s (modified here — furrow sync --include-body <id> publishes yours)",
-			n, firstIDs(r.Pending, shown)))
+		parts = append(parts, fmt.Sprintf("NOT %s %d: %s (modified here — furrow sync --include-body <id> %s yours)",
+			landed, n, firstIDs(r.Pending, shown), lands))
 	}
 	if r.Stash > 0 {
 		parts = append(parts, fmt.Sprintf("stash left behind: %d (furrow sync --json)", r.Stash))
 	}
 	if !r.Complete && len(r.Pending) == 0 && r.Stash == 0 {
-		// A forward guard: furrow's complete is exactly "no pending body and
-		// no stash" today (sync.go's defer), so this fires only if furrow
-		// grows a third leftover.
+		// A forward guard: furrow's one other leftover is a pull-only sync's
+		// (sync.go's Unpublished), which ridge never runs, so this fires only
+		// if furrow grows another.
 		parts = append(parts, "incomplete — furrow sync --json says what is left")
 	}
 	return strings.Join(parts, " · ")

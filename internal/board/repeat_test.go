@@ -129,3 +129,31 @@ func TestSetFieldsMirrorsFurrowsOtherRuleRefusals(t *testing.T) {
 		t.Error("clearing the (absent) due under the rule must still be the keep-a-due refusal — the patch touched the due")
 	}
 }
+
+// The start half of the coupling, as a v12 build refuses it: a rule counts from
+// the due, or from the start when there is no due, so a patch that would swap
+// one for the other under a rule it does not restate is refused.
+func TestSetFieldsKeepsTheDateASeriesCountsFrom(t *testing.T) {
+	start := time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC)
+	due := time.Date(2026, 10, 8, 14, 59, 59, 0, time.UTC)
+	b := NewBoard([]*Task{
+		{ID: "s", Status: "ready", Title: "start only", Start: start},
+		{ID: "ss", Status: "ready", Title: "series of starts", Start: start, Repeat: "FREQ=WEEKLY", RepeatAnchor: start},
+		{ID: "sd", Status: "ready", Title: "series of dues", Start: start, Due: due, Repeat: "FREQ=WEEKLY", RepeatAnchor: due},
+	})
+	if err := b.SetFields("s", FieldPatch{Repeat: sp("weekly")}); err != nil {
+		t.Fatalf("a rule on a start: %v, want it taken", err)
+	}
+	if s := b.Task("s"); !s.RepeatAnchor.Equal(start) {
+		t.Errorf("anchor = %v, want the start %v", s.RepeatAnchor, start)
+	}
+	if err := b.SetFields("ss", FieldPatch{Due: sp("2026-10-20")}); err == nil || !strings.Contains(err.Error(), "repeats on its start") {
+		t.Errorf("a due given to a series of starts = %v, want the refusal", err)
+	}
+	if err := b.SetFields("sd", FieldPatch{Due: sp("")}); err == nil || !strings.Contains(err.Error(), "repeats on its due") {
+		t.Errorf("the due taken from a series that has a start = %v, want the refusal", err)
+	}
+	if err := b.SetFields("s", FieldPatch{Due: sp("2026-09-20"), Repeat: sp("")}); err == nil || !strings.Contains(err.Error(), "after that due") {
+		t.Errorf("a due before the start = %v, want the refusal", err)
+	}
+}

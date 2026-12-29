@@ -101,7 +101,7 @@ func TestEveryModalRendersInBothViews(t *testing.T) {
 				_ = c
 			}
 		}},
-		{"epic", "standing", func(m *Model) {
+		{"epic", "shortlist", func(m *Model) {
 			m.toggleSlice()
 			m.sliceField = sliceEpic
 			m.enterEpic("e-c4mt")

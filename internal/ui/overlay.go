@@ -41,7 +41,7 @@ type overlayShell[F ~int, K ~int] struct {
 	// id is the task or box under edit, held for the overlay's whole life.
 	// Never a row INDEX: a reload can move the row out from under the cursor,
 	// and so can the overlay's own write — furrow orders `epic ls`
-	// active-first, so activating a box reorders the very list it sits in.
+	// by lane, so moving a box reorders the very list it sits in.
 	id       string
 	stage    overlayStage
 	field    F

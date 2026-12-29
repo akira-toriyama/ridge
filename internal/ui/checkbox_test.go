@@ -103,7 +103,6 @@ func TestTheToggleListsMarkWhatIsCarriedAndWhatIsNot(t *testing.T) {
 		rows  []string
 	}{
 		{"box labels", epicFieldLabels, []string{"▌ [x] バグ", "▌ [ ] 文書"}},
-		{"box repos", epicFieldRepos, []string{"▌ [ ] tomo/あ", "▌ [x] tomo/い"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for i, want := range tc.rows {

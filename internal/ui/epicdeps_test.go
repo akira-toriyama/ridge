@@ -136,7 +136,7 @@ func TestAClosedBoxIsMarkedEverywhereATaskNamesIt(t *testing.T) {
 		[]*board.Task{{ID: "t-under", Title: "閉じた箱に残っている一枚",
 			Status: "backlog", Priority: 10, Epic: "e-shut"}},
 		board.EpicInfo{ID: "e-shut", Title: "終わった箱", Total: 1,
-			Closed: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
+			Lane: board.FixtureEpicLane("achieved"), ClosedAt: time.Date(2026, 7, 15, 9, 12, 7, 0, time.UTC)},
 	)
 	for _, tc := range []struct{ name, want string }{
 		{"card", glyphDone + " 終わった箱"},

@@ -151,9 +151,8 @@ func parseAddLine(raw string) (title string, tk addTokens) {
 				continue
 			}
 			if n < 1 || n > 5 {
-				// Deliberately stricter than furrow's silent clamp (measured:
-				// --value 9 exits 0, stored as 5): a clamp would stamp an
-				// estimate the user did not type.
+				// furrow's own range (--value 9 is exit 2), said while the line
+				// is still open to correct.
 				tk.bad = append(tk.bad, f.raw+" — want 1..5")
 				continue
 			}

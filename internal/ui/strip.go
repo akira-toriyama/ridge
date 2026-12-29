@@ -107,6 +107,9 @@ func (m *Model) taskStrip(t *board.Task, hidden bool, h int) string {
 		}
 		meta = append(meta, "epic "+label)
 	}
+	if start := m.startLine(t); start != "" {
+		meta = append(meta, start)
+	}
 	if d, tot := t.CheckProgress(); tot > 0 {
 		meta = append(meta, fmt.Sprintf("checklist %d/%d", d, tot))
 	}

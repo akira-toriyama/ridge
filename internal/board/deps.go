@@ -126,8 +126,19 @@ func (g *Graph) Frees(id string) []string {
 	return out
 }
 
-// Actionable is exactly what `furrow next` would hand you: in a next lane and
-// every dep done.
+// StartAhead reports that the task's start date is still to come and its lane
+// honours it (Lane.StartIgnored): `furrow next` leaves the task out until then.
+func (g *Graph) StartAhead(id string) bool {
+	t := g.b.Task(id)
+	if t == nil || !t.Start.After(nowFn()) {
+		return false
+	}
+	l := g.b.Lane(t.Status)
+	return l == nil || !l.StartIgnored
+}
+
+// Actionable is exactly what `furrow next` would hand you: in a next lane,
+// every dep done and no start date still ahead.
 func (g *Graph) Actionable(id string) bool {
 	t := g.b.Task(id)
 	if t == nil {
@@ -137,7 +148,7 @@ func (g *Graph) Actionable(id string) bool {
 	if l == nil || !l.Next {
 		return false
 	}
-	return len(g.BlockedBy(id)) == 0
+	return len(g.BlockedBy(id)) == 0 && !g.StartAhead(id)
 }
 
 // Dir selects which way TreeOf walks.

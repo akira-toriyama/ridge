@@ -195,7 +195,7 @@ func TestGraphRendersATaskWhoseLaneIsNotInTheVocabulary(t *testing.T) {
 		{ID: "t-root", Title: "root", Status: "backlog", Priority: 10},
 		{ID: "t-alien", Title: "lane removed from config", Status: "no-such-lane", Priority: 20, Deps: []string{"t-root"}},
 	}
-	b := board.NewStoreBoard(lanes, tasks, nil, true, "")
+	b := board.NewStoreBoard(lanes, tasks, board.NewBoard(nil).EpicRules(), nil, true, "")
 
 	m := New(memstore.New(), Options{})
 	m.b = b

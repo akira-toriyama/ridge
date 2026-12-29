@@ -120,26 +120,27 @@ var realButUnsupported = map[string]string{
 	"value": "ordinal comparison", "effort": "ordinal comparison",
 	"priority": "ordinal comparison", "roi": "ordinal comparison",
 	"created": "date comparison", "updated": "date comparison",
-	"closed": "date comparison",
-	"due":    "date comparison", "depends-on": "graph traversal",
+	"closed": "date comparison", "start": "date comparison",
+	"due": "date comparison", "depends-on": "graph traversal",
 	"blocks": "graph traversal", "descendant-of": "graph traversal",
 	"ancestor-of": "graph traversal",
+	"follows":     "follower lookup", "assignee-repo": "assignee lookup",
 }
 
 // isValues is `furrow vocab query-is` minus the two the fixture cannot
-// answer (unlaned, delegated — furrow v11), which are refused as unknown.
+// answer (unlaned, delegated — furrow v12), which are refused as unknown.
 var isValues = map[string]bool{
 	"actionable": true, "blocked": true, "stale": true, "open": true,
 	"closed": true, "draft": true, "unfiled": true, "overdue": true,
 }
 
 // presenceValues is `furrow vocab query-presence` minus the fields the
-// fixture does not carry (assignee-repo, claim, follows — furrow v11) — the
+// fixture does not carry (assignee-repo, follows — furrow v12) — the
 // vocabulary no:/has: take. Note the plurals: furrow has `deps` and `refs`, never `dep`.
 var presenceValues = map[string]bool{
 	"label": true, "repo": true, "epic": true, "value": true,
 	"effort": true, "deps": true, "refs": true, "checklist": true,
-	"closed": true, "body": true, "due": true, "repeat": true,
+	"closed": true, "body": true, "due": true, "start": true, "repeat": true,
 }
 
 // queryVocab is the board-derived half of the grammar. furrow validates a
@@ -590,6 +591,8 @@ func hasField(t *board.Task, field string) bool {
 		return !t.Closed.IsZero()
 	case "due":
 		return !t.Due.IsZero()
+	case "start":
+		return !t.Start.IsZero()
 	case "repeat":
 		return t.Repeat != ""
 	}
