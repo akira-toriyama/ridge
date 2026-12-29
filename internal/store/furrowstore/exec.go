@@ -81,8 +81,8 @@ type errorEnvelope struct {
 }
 
 // furrowClient execs the furrow binary and speaks its CLI/JSON contract:
-// pure data on stdout, an {"error":{...}} envelope on stderr, exit 0 for ok
-// (an empty query result included).
+// pure data on stdout, an {"error":{...}} envelope as the last line of stderr,
+// exit 0 for ok (an empty query result included).
 type furrowClient struct {
 	bin     string
 	dir     string // working directory; "" inherits the process cwd, which is how the board is resolved
@@ -138,14 +138,17 @@ func (c *furrowClient) execute(op string, timeout time.Duration, stdin []byte, a
 		return nil, fmt.Errorf("furrow %s timed out after %s", op, timeout)
 	}
 
-	// A non-zero exit writes the error envelope to stderr; stdout stays pure
-	// data. Fall back to the raw stderr for anything that is not furrow's own
-	// refusal (a missing binary errors before this point, via cmd.Run).
+	// A non-zero exit writes the error envelope to stderr as its last line;
+	// stdout stays pure data. The lines before it are furrow's `note:` and
+	// `warning:` lines and, for a sync that git failed, everything git printed,
+	// which the envelope's message sums up. Fall back to the raw stderr for
+	// anything that is not furrow's own refusal (a missing binary errors before
+	// this point, via cmd.Run).
+	msg := strings.TrimSpace(stderr.String())
 	var env errorEnvelope
-	if jsonErr := json.Unmarshal(stderr.Bytes(), &env); jsonErr == nil && env.Error != nil {
+	if jsonErr := json.Unmarshal([]byte(msg[strings.LastIndexByte(msg, '\n')+1:]), &env); jsonErr == nil && env.Error != nil {
 		return nil, env.Error
 	}
-	msg := strings.TrimSpace(stderr.String())
 	if msg == "" {
 		msg = err.Error()
 	}
