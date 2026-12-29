@@ -11,15 +11,26 @@
 # running it non-optional instead of a habit.
 #
 # Deliberately NOT skip-when-tools-absent: a silent skip recreates the exact
-# hole this hook closes. If go/golangci-lint are missing or version-skewed,
-# check.sh fails loudly and the push is refused — fix the tools or bypass
-# consciously.
+# hole this hook closes. golangci-lint cannot be absent, because check.sh
+# builds the version CI runs. If go is missing, or that build fails, check.sh
+# fails loudly and the push is refused — fix the cause or bypass consciously.
 #
 # Known gap (accepted): core.hooksPath is relative, so a WORKTREE whose
 # checked-out branch predates scripts/hooks/ has no hook at all and pushes
 # silently. Pushing old branches from worktrees is rare here; an absolute
 # hooksPath would fix it but breaks the moment the clone moves.
-#
+
+# git writes one line per ref on stdin: "<local ref> <local sha> <remote ref>
+# <remote sha>", with "(delete)" and a sha of zeros for a ref it deletes. A push
+# that only deletes publishes no commit, so there is nothing to check. The same
+# holds when git writes no line at all: the remote is up to date, or git is
+# about to reject the push as non-fast-forward (measured, git 2.56.1). Only
+# grep's exit 1 says "no other line"; an error of grep's own runs the check.
+grep -qv '^(delete) 00* '
+if [ $? -eq 1 ]; then
+	exit 0
+fi
+
 # git exports GIT_DIR (and friends) to a hook. From the main checkout it is
 # the relative ".git" and harmless; from a linked worktree it is ABSOLUTE,
 # and every git the mirror's tests spawn in their own lab repos — and the

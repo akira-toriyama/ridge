@@ -4,26 +4,19 @@
 # Two CI-only lint findings reached CI in one day (PR #8, #10) because a bare
 # `golangci-lint run` uses the smaller default linter set; the same class then
 # recurred as VERSION skew (local 2.6.2 vs CI v2.12.2 — six releases of rule
-# additions). So the linter list below is byte-identical to the CI invocation
-# and the version is asserted, not assumed.
+# additions). So scripts/lint.sh runs the CI invocation's linter list, byte for
+# byte, with a golangci-lint that it builds at the version CI installs.
 #
 # Deliberate deltas from CI, named so "mirror" stays honest:
 #   + gofmt guard        (CI has no format step; false-red only, cheap)
+#   + -timeout 30m       (CI ends a test package after 10m, go's default)
 #   - go-bite            (needs a BASE..HEAD pair; inherently CI-only)
+#   - contract           (its pinned furrow; here a test takes the one on PATH)
 #   - go-deadcode        (its script and its docs are in akira-toriyama/.github)
 #   - linux+macos matrix (this box's OS only; ridge has no OS-conditional code)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export GOTOOLCHAIN=local
-
-# Keep in sync with the hub go-ci.yml `golangci-lint-version` default (@v2).
-want="2.14.0"
-have="$(golangci-lint version --short 2>/dev/null || true)"
-if [ "$have" != "$want" ]; then
-	echo "golangci-lint ${have:-missing} != CI's $want — fix with:" >&2
-	echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$want" >&2
-	exit 1
-fi
 
 go mod tidy -diff
 go mod verify
@@ -35,5 +28,7 @@ if [ -n "$fmt_out" ]; then
 	echo "gofmt: files need formatting" >&2
 	exit 1
 fi
-golangci-lint run --enable=errcheck,govet,ineffassign,misspell,revive,staticcheck,unconvert,unused,gosec
-go test -race ./...
+sh scripts/lint.sh
+# internal/ui takes 5 to 8 minutes under -race on a Mac that other sessions
+# share, and at a load of 70 it ran into the default limit of 10 (2026-12-29).
+go test -race -timeout 30m ./...

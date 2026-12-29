@@ -102,8 +102,11 @@ v1 から多くが変わった。次のどれも、実際に踏んで確かめ�
   ある。linter の一覧は byte 単位で同一で、意図した差は script の先頭に名指してある。素の `golangci-lint run` は
   既定の set しか見ないので、同じ種類の、CI でだけ出る revive の指摘を 2 度通してしまった（PR #8、#10）。linter の
   一覧が変わったら、CI のログと照らして byte 単位で同一に保つ。
+- lint だけを見るなら `sh scripts/lint.sh`。golangci-lint は、初回に `go install` で `~/.cache/ridge` の下に作り、
+  PATH のものは使わない。版は `build.yml` の `golangci-lint-version` の行だけに書く。CI も同じ行を使う。
 - **pre-push hook が check.sh を強制する**。clone ごとに 1 回:
-  `git config core.hooksPath scripts/hooks`（`git push --no-verify` は緊急時だけ）。
+  `git config core.hooksPath scripts/hooks`（`git push --no-verify` は緊急時だけ）。commit を送らない push
+  （branch を消すだけのものなど）では、何もせずに終わる。
 - **実装の PR には、merge の前に、実装した context から独立した review が 1 回要る**（「反証せよ」と明示して
   指示した、別の agent かセッション。検証と review は Opus の側が持つ）。実装した側の自己確認と CI の緑は、
   代わりにならない。PR #5–#9 は自己確認だけで merge され、全体を独立に review し直すことになった（t-74y3）。
