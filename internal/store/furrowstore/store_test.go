@@ -20,7 +20,7 @@ import (
 
 // Contract tests: a real furrow binary against a throwaway store in a
 // tempdir. They prove the CLI/JSON mapping — everything model-side is proved
-// by the fixture tests. Skipped wherever furrow is not on PATH (CI), and in
+// by the fixture tests. Skipped where furrow is not on PATH (the ci job), and in
 // -short runs.
 
 func newLabProvider(t *testing.T) (*Store, string) {
