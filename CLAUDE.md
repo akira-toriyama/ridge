@@ -107,10 +107,8 @@ v1 から多くが変わった。次のどれも、実際に踏んで確かめ�
 - **pre-push hook が check.sh を強制する**。clone ごとに 1 回:
   `git config core.hooksPath scripts/hooks`（`git push --no-verify` は緊急時だけ）。commit を送らない push
   （branch を消すだけのものなど）では、何もせずに終わる。
-- **実装の PR には、merge の前に、実装した context から独立した review が 1 回要る**（「反証せよ」と明示して
-  指示した、別の agent かセッション。検証と review は Opus の側が持つ）。実装した側の自己確認と CI の緑は、
-  代わりにならない。PR #5–#9 は自己確認だけで merge され、全体を独立に review し直すことになった（t-74y3）。
-  例外: ロジックに触れない docs だけの変更と、数行の機械的な修正。
+- **review と merge**: 規則の正本は、[projects/CLAUDE.md](https://github.com/akira-toriyama/projects/blob/main/CLAUDE.md)
+  の「4. 終了」。
 
 ## commit
 
