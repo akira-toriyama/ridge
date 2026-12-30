@@ -69,8 +69,8 @@ jobs:
           # invisible to it, and this pin sat at v6.0.0 against a v9.0.1 fleet.
           # The shell parses the version out of it; the digest is the release's
           # own checksums.txt line — move both together.
-          FURROW_RELEASE: akira-toriyama/furrow@v12.0.0
-          FURROW_SHA256: d0b2515ace394772e491a62f58ee9217fbf394f62b355a9edef812855cbda3e8
+          FURROW_RELEASE: akira-toriyama/furrow@v12.1.0
+          FURROW_SHA256: 7197a9b9576e39cebe1d781f6ae6cc950c1810f9ac373f2b1455e122de6f5fc6
         run: |
           ver="${FURROW_RELEASE#*@}"
           curl -fsSL -o /tmp/furrow.tgz "https://github.com/${FURROW_RELEASE%@*}/releases/download/${ver}/furrow_${ver#v}_linux_amd64.tar.gz"
